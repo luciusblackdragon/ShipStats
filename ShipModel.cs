@@ -208,16 +208,14 @@ internal static class ShipMath
         s.Groups.Where(g => g.Hydrogen == hydrogen).Sum(g => g.Use.Sum());
 
     /// <summary>
-    /// Hydrogen (L/s) used to hover: the upward thrusters at just enough throttle to hold the
-    /// ship against gravity. Thrusters of every kind facing down share the work evenly.
+    /// Hydrogen (L/s) used to hover on a world: every upward hydrogen thruster that works there.
+    /// The game charges a thruster its FULL fuel use whenever it fires at all, whatever the
+    /// throttle, so hovering costs as much as full upward thrust.
     /// </summary>
     public static double HoverHydrogen(ShipSnapshot s, double massKg, double gravity, float air)
     {
-        if (gravity < 0.01) return 0;
+        if (gravity < 0.01 || massKg <= 0) return 0;
         int up = (int)Dir.Up;
-        double thrust = ThrustAt(s, air)[up];
-        if (thrust <= 0) return 0;
-        double throttle = Math.Min(1, massKg * gravity / thrust);
-        return throttle * s.Groups.Where(g => g.Hydrogen).Sum(g => g.Use[up] * (Efficiency(g, air) > 0 ? 1 : 0));
+        return s.Groups.Where(g => g.Hydrogen && Efficiency(g, air) > 0).Sum(g => g.Use[up]);
     }
 }

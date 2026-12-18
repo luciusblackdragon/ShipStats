@@ -496,7 +496,11 @@ internal sealed class StatsView : UserControl
         }
 
         // ---- Batteries
+        // "All on": every block powered and every thruster firing. The blocks' settings alone miss
+        // much of what they really draw (production, tools, ... add their own), so it is never
+        // taken as less than what the ship uses right now plus every electric thruster firing.
         double fullKw = s.ThrusterPowerKw + s.PowerUseKw;
+        if (st != null) fullKw = Math.Max(fullKw, st.EnergyUseKw + s.ThrusterPowerKw);
         if (s.Batteries > 0 || (st != null && st.EnergyMaxKws > 0))
         {
             double capKwh = st != null && st.EnergyMaxKws > 0 ? st.EnergyMaxKws / 3600 : s.BatteryCapacityKwh;
@@ -525,7 +529,7 @@ internal sealed class StatsView : UserControl
         }
         box.Children.Add(wrap);
         box.Children.Add(Line((st == null ? "Waiting for the game's tank and battery levels... " : "") +
-            "\"All on\": every thruster at full thrust and every block powered. Battery times are for the batteries alone, " +
+            "\"All on\" (an estimate): every thruster firing and every block powered. Battery times are for the batteries alone, " +
             "without help from reactors, solar panels or other generators. Hydrogen times count ice only when the ship has an O2/H2 generator.",
             _muted, 11));
         return box;

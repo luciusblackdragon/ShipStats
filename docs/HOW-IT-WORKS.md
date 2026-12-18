@@ -71,8 +71,10 @@ or unpowered.
 
 The tank and battery levels and the power being used right now come from the same ship status
 the cockpit HUD shows. How fast hydrogen is used comes from each hydrogen thruster's settings
-(its use at full thrust); hovering uses the upward thrusters at just enough throttle to hold
-the ship up. Ice counts only when there's an O2/H2 generator, at the generator's own rate of
+(its use at full thrust). The game charges a thruster its full fuel use whenever it fires at
+all, whatever the throttle, so hovering costs as much as every upward hydrogen thruster at
+full. "All on" power is an estimate: never less than what the ship uses right now plus every
+electric thruster firing. Ice counts only when there's an O2/H2 generator, at the generator's own rate of
 hydrogen per unit of ice. Batteries are worked out on their own: time = charge ÷ power used.
 
 ## The thruster list

@@ -3,6 +3,14 @@
 The version number goes up with every change. It's set in `<Version>` in
 `ShipStats.csproj`, and the SE2 Plugin Loader shows it.
 
+## 0.3.2
+
+- **Fixed: battery "all on" time could be longer than "now".** Block settings miss much of what
+  blocks really draw, so "all on" is now never less than the ship's current use plus every
+  electric thruster firing.
+- **Fixed: hydrogen use when hovering was too low.** The game charges a firing thruster its full
+  fuel use whatever the throttle, so hovering now counts every upward hydrogen thruster at full.
+
 ## 0.3.1
 
 - Author shown as "Lucius Blackdragon" in the plugin loader.
