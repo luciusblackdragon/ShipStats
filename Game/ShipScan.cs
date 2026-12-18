@@ -21,6 +21,7 @@
 using Keen.Game2.Simulation.GameSystems.Movement;
 using Keen.Game2.Simulation.GameSystems.RangedAffectGenerators.Atmosphere;
 using Keen.Game2.Simulation.GameSystems.RangedAffectGenerators.Gravity;
+using Keen.Game2.Simulation.StreamedUI;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks.Movement;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks.Production;
@@ -96,6 +97,7 @@ internal static class ShipScan
         var boxes = new List<BoundingBoxI>(blocks.Count);
         double carried = 0;
         bool carriedKnown = false;
+        var iceTypes = new HashSet<ItemDefinition>(ReferenceEqualityComparer.Instance); // what gas generators use
 
         foreach (var b in blocks)
         {
@@ -119,10 +121,16 @@ internal static class ShipScan
             }
             catch { }
 
+            // What the block runs on (electricity, hydrogen, ...): its power part says.
+            ResourceTypeDefinition? fuel = null;
             foreach (var part in type.Parts)
-                AddPart(s, b, part, dirVectors, classes, groups, used);
+                if (part is PowerableBlockDefinition pb) { try { fuel = pb.ConsumedResource?.Type; } catch { } break; }
+            foreach (var part in type.Parts)
+                AddPart(s, b, part, fuel, dirVectors, classes, groups, used, iceTypes);
         }
         s.Groups.AddRange(groups.Values.OrderByDescending(g => g.Force.Sum()));
+        if (iceTypes.Count > 0)
+            CountIce(s, blocks, iceTypes);
 
         MeasureSize(s, boxes, dirVectors);
         ReadMass(s, grid, carriedKnown ? carried : null);
@@ -197,8 +205,9 @@ internal static class ShipScan
     }
 
     /// <summary>Adds what one part of a block contributes (thrust, cargo, power, ...).</summary>
-    private static void AddPart(ShipSnapshot s, CubeBlockComponent b, Definition part, Vector3I[] dirVectors,
-        Dictionary<string, ThrustClassData> classes, Dictionary<string, ThrustGroup> groups, Dictionary<ThrusterDefinition, int> used)
+    private static void AddPart(ShipSnapshot s, CubeBlockComponent b, Definition part, ResourceTypeDefinition? fuel, Vector3I[] dirVectors,
+        Dictionary<string, ThrustClassData> classes, Dictionary<string, ThrustGroup> groups, Dictionary<ThrusterDefinition, int> used,
+        HashSet<ItemDefinition> iceTypes)
     {
         switch (part)
         {
@@ -210,9 +219,11 @@ internal static class ShipScan
                 int dir = Array.IndexOf(dirVectors, push);
                 if (dir < 0) return;
                 string cls = t.ThrustClass.ToString() ?? "";
-                if (!groups.TryGetValue(cls, out var g))
+                bool hydrogen = IsHydrogen(fuel);
+                string label = Label(cls, hydrogen);
+                if (!groups.TryGetValue(label, out var g))
                 {
-                    g = new ThrustGroup { Class = cls, Label = Label(cls) };
+                    g = new ThrustGroup { Class = cls, Label = label, Hydrogen = hydrogen };
                     if (classes.TryGetValue(cls, out var data))
                     {
                         g.KnownClass = true;
@@ -220,14 +231,15 @@ internal static class ShipScan
                         g.MaxAirDensity = data.MaxThrustAirDensity;
                         g.WaterOnly = data.WaterOnly;
                     }
-                    groups[cls] = g;
+                    groups[label] = g;
                 }
                 g.Force[dir] += t.ThrustPower;
                 g.Count[dir]++;
+                if (hydrogen) s.UsesHydrogen = true;
                 if (t.ResourcesRequiredToThrust is { } need)
                 {
-                    if (g.Label == "Hydrogen") s.UsesHydrogen = true;
-                    else s.ThrusterPowerKw += (float)need;
+                    g.Use[dir] += (double)need;
+                    if (!hydrogen && IsElectric(fuel)) s.ThrusterPowerKw += (double)need;
                 }
                 return;
             }
@@ -248,11 +260,17 @@ internal static class ShipScan
                 case ResourceContainerDefinition bat:
                     if (IsElectric(bat.ResourceType))
                     {
-                        s.BatteryCapacityKwh += (float)bat.MaxCapacity;
-                        s.BatteryOutputKw += (float)bat.MaxDischargeRate;
+                        // The game counts stored energy in kilowatt-seconds; 3600 of them make a kWh.
+                        s.BatteryCapacityKwh += (double)bat.MaxCapacity / 3600.0;
+                        s.BatteryOutputKw += (double)bat.MaxDischargeRate;
                         s.Batteries++;
                     }
-                    else s.UsesHydrogen = true; // a hydrogen (or oxygen) tank
+                    else if (IsHydrogen(bat.ResourceType))
+                    {
+                        s.HydrogenCapacityL += (double)bat.MaxCapacity;
+                        s.HydrogenTanks++;
+                        s.UsesHydrogen = true;
+                    }
                     break;
                 case SolarGeneratorDefinition solar when IsElectric(solar.ResourceType):
                     s.PowerGenerationKw += (float)solar.MaxOutput; s.Generators++;
@@ -261,10 +279,35 @@ internal static class ShipScan
                     s.PowerGenerationKw += (float)wind.MaxOutput; s.Generators++;
                     break;
                 case ItemToResourceConverterDefinition gen:
-                    bool electric = IsElectric(gen.ResourceProduced);
-                    try { if (!gen.ResourcesProduced.IsDefaultOrEmpty) electric |= gen.ResourcesProduced.Any(r => IsElectric(r.Resource)); } catch { }
-                    if (electric) { s.PowerGenerationKw += (float)gen.MaxResourceProduction; s.Generators++; }
+                {
+                    // The game reads these blocks one of two ways: with a list of products, each made at
+                    // "items per second x conversion rate"; or with one product made at "max production".
+                    double electricKw = 0, h2Lps = 0, h2PerItem = 0;
+                    if (!gen.ResourcesProduced.IsDefaultOrEmpty)
+                    {
+                        foreach (var r in gen.ResourcesProduced)
+                        {
+                            double rate = (double)gen.MaxItemsPerSecondConsumed * (double)r.ConversionRate;
+                            if (IsElectric(r.Resource)) electricKw += rate;
+                            if (IsHydrogen(r.Resource)) { h2Lps += rate; h2PerItem = Math.Max(h2PerItem, (double)r.ConversionRate); }
+                        }
+                    }
+                    else if (gen.ResourceProduced is { } single)
+                    {
+                        if (IsElectric(single)) electricKw = (double)gen.MaxResourceProduction;
+                        if (IsHydrogen(single)) { h2Lps = (double)gen.MaxResourceProduction; h2PerItem = (double)gen.ResourcesPerItem; }
+                    }
+                    if (electricKw > 0) { s.PowerGenerationKw += electricKw; s.Generators++; }
+                    if (h2Lps > 0)
+                    {
+                        // An O2/H2 generator: ice in, hydrogen (and oxygen) out.
+                        s.GasGenerators++;
+                        s.IceToHydrogenL = Math.Max(s.IceToHydrogenL, h2PerItem);
+                        s.GasGeneratorMaxLps += h2Lps;
+                        if (gen.ItemConsumed != null) iceTypes.Add(gen.ItemConsumed);
+                    }
                     break;
+                }
                 case PowerableBlockDefinition use when use.ConsumedResource is { } need:
                     if (IsElectric(need.Type)) s.PowerUseKw += (float)need.Amount;
                     break;
@@ -279,22 +322,84 @@ internal static class ShipScan
         }
     }
 
+    // The game's electricity and hydrogen, as its own HUD knows them (read once).
+    private static ResourceTypeDefinition? _energy, _hydrogen;
+    private static bool _resourcesRead;
+
+    private static void ReadResourceTypes()
+    {
+        if (_resourcesRead) return;
+        _resourcesRead = true;
+        try
+        {
+            var hud = Singleton<DefinitionManager>.Instance.GetConfiguration<GridHUDStatusConfiguration>();
+            _energy = hud.EnergyResourceType;
+            _hydrogen = hud.HydrogenResourceType;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Resource types not readable ({ex.Message}) - telling electricity and hydrogen apart by name.");
+        }
+    }
+
     /// <summary>Is this resource electricity (as opposed to hydrogen, oxygen, ...)?</summary>
     private static bool IsElectric(ResourceTypeDefinition? t)
     {
         if (t == null) return false;
+        ReadResourceTypes();
+        if (_energy != null) return ReferenceEquals(t, _energy);
         string name = (t.DebugName ?? "").ToLowerInvariant();
         return name.Contains("electric") || name.Contains("power") || name.Contains("energy");
     }
 
-    /// <summary>A friendly name for a thruster class.</summary>
-    private static string Label(string cls)
+    /// <summary>Is this resource hydrogen?</summary>
+    private static bool IsHydrogen(ResourceTypeDefinition? t)
     {
+        if (t == null) return false;
+        ReadResourceTypes();
+        if (_hydrogen != null) return ReferenceEquals(t, _hydrogen);
+        return (t.DebugName ?? "").Contains("hydrogen", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A friendly name for a kind of thruster.</summary>
+    private static string Label(string cls, bool hydrogen)
+    {
+        if (hydrogen) return "Hydrogen";
         string c = cls.ToLowerInvariant();
         if (c.Contains("ion")) return "Ion";
         if (c.Contains("atmo")) return "Atmospheric";
         if (c.Contains("hydro")) return "Hydrogen";
+        if (c.Contains("water")) return "Underwater";
         return cls.Length == 0 ? "Thruster" : cls;
+    }
+
+    /// <summary>
+    /// How much ice the ship carries, for its O2/H2 generators. Only possible when your PC has
+    /// the inventories' contents (e.g. single player); otherwise left unknown.
+    /// </summary>
+    private static void CountIce(ShipSnapshot s, List<CubeBlockComponent> blocks, HashSet<ItemDefinition> iceTypes)
+    {
+        double ice = 0;
+        bool any = false;
+        foreach (var b in blocks)
+        {
+            try
+            {
+                if (b.Entity == null) continue;
+                foreach (var inv in b.Entity.All<InventoryComponent>())
+                {
+                    any = true;
+                    foreach (var item in iceTypes)
+                        ice += (double)inv.CountItem(item);
+                }
+            }
+            catch
+            {
+                // An inventory that can't be read just isn't counted.
+            }
+        }
+        if (any && double.IsFinite(ice))
+            s.IceOnBoard = ice;
     }
 
     /// <summary>The game's thruster types and the air density range each works in.</summary>
@@ -424,19 +529,22 @@ internal static class ShipScan
                 {
                     ThrusterDefinition? thruster = null;
                     CubeBlockDefinition? block = null;
+                    ResourceTypeDefinition? fuel = null;
                     foreach (var d in composite.Definitions)
                     {
                         if (d is ThrusterDefinition t) thruster ??= t;
                         else if (d is CubeBlockDefinition b) block ??= b;
+                        if (d is PowerableBlockDefinition pb) { try { fuel ??= pb.ConsumedResource?.Type; } catch { } }
                     }
                     if (thruster == null || block == null || thruster.ThrustPower <= 0)
                         continue;
 
-                    var key = (BlockName(block), (double)thruster.ThrustPower, (double)block.Mass);
+                    string cls = thruster.ThrustClass.ToString() ?? "";
+                    string label = Label(cls, IsHydrogen(fuel));
+                    var key = (ThrusterName(block, label), (double)thruster.ThrustPower, (double)block.Mass);
                     if (!entries.TryGetValue(key, out var entry))
                     {
-                        string cls = thruster.ThrustClass.ToString() ?? "";
-                        var opt = new ThrusterOption { Name = key.Item1, Label = Label(cls), Force = thruster.ThrustPower, BlockMassKg = block.Mass };
+                        var opt = new ThrusterOption { Name = key.Item1, Label = label, Force = thruster.ThrustPower, BlockMassKg = block.Mass };
                         if (classes.TryGetValue(cls, out var data))
                         {
                             opt.KnownClass = true;
@@ -462,22 +570,27 @@ internal static class ShipScan
 
         var list = entries.Values.Where(e => !e.Option.WaterOnly)
             .OrderBy(e => e.Option.Label).ThenBy(e => e.Option.Force).ThenBy(e => e.Option.Name).ToList();
-        // Names must be unique for the drop-down list: add the thrust to any that repeat.
+        // Names must be unique for the drop-down list: number any that repeat ("... (2)").
         foreach (var same in list.GroupBy(e => e.Option.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
-            foreach (var e in same)
-                e.Option.Name = $"{e.Option.Name} ({ShipMath.Force(e.Option.Force)})";
+        {
+            int n = 1;
+            foreach (var e in same.Skip(1))
+                e.Option.Name = $"{e.Option.Name} ({++n})";
+        }
         Log.Write($"Thruster list read: {list.Count} thruster block(s).");
         return list;
     }
 
-    /// <summary>The block's name as the game shows it, or a tidied-up internal name.</summary>
-    private static string BlockName(CubeBlockDefinition block)
+    /// <summary>
+    /// A thruster's short name: its kind and its size, the way the game sizes blocks -
+    /// "Atmospheric 2.5m", "Ion 1m", "Flat atmospheric 1m".
+    /// </summary>
+    private static string ThrusterName(CubeBlockDefinition block, string label)
     {
-        string? name = null;
-        try { name = block.UIData?.Name.EvaluateText((Func<string, string?>?)null); } catch { }
-        if (string.IsNullOrWhiteSpace(name) || name.Contains('_') || name.Contains('/'))
-            name = Pretty(block.DebugName);
-        return name.Length > 48 ? name[..48] : name;
+        double size = 0;
+        try { size = block.DisplaySize; } catch { }
+        string kind = (block.DebugName ?? "").Contains("Flat", StringComparison.OrdinalIgnoreCase) ? $"Flat {label.ToLowerInvariant()}" : label;
+        return size > 0 ? $"{kind} {size:0.##}m" : kind;
     }
 
     /// <summary>

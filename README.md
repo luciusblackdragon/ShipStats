@@ -49,8 +49,9 @@ What you see:
 | Part | What it tells you |
 |---|---|
 | **Lift** | A bar comparing the ship's mass with the most its upward thrust can hold, the spare amount or the shortfall, and how much cargo it could lift off with. |
-| **By direction** | For forward, backward, up, down, left and right: thrust, acceleration and the heaviest ship it could hold up. Then **Extra · Empty / As now / Full cargo**: how many more thrusters of the type picked in the drop-down list that direction needs to hold the ship up (✓ = enough already, "can't" = that type gives no lift there, e.g. atmospheric thrusters on a moon). The new thrusters' own weight is counted. |
+| **By direction** | For forward, backward, up, down, left and right: thrust, acceleration and the heaviest ship it could hold up. Then **Extra · Empty / As now / Full cargo**: how many more thrusters of the type picked in the drop-down list (named by kind and size, e.g. "Atmospheric 2.5m"; types that don't work on the chosen world are greyed out) that direction needs to hold the ship up (✓ = enough already, "can't" = that type gives no lift there, e.g. atmospheric thrusters on a moon). The new thrusters' own weight is counted. |
 | **Thrusters on this ship** | Each thruster type (atmospheric, ion, hydrogen, ...), how many there are, and how strong they are in the chosen world's air. |
+| **Fuel and power** | Hydrogen in the tanks, ice on board (counted only when the ship has an O2/H2 generator to turn it into hydrogen), hydrogen used per minute at full thrust and when hovering on the chosen world, and how long it lasts. Battery charge, power used now and with everything on (all thrusters at full and every block powered), and how long the batteries last at each. |
 | **Systems** | Mass empty and now, what it's carrying, cargo capacity, power generation, batteries, the power the thrusters need at full thrust, gyroscopes, cockpits and weapons. |
 
 Directions are as seen from the main cockpit. If there's no cockpit, the ship's own build
@@ -59,9 +60,10 @@ you've added thrusters.
 
 ### The ground altimeter
 
-Fly near a planet or moon. A second altimeter labelled **GROUND** appears on the left of the
-flight HUD, just beyond the speed readout. It shows your height above the terrain directly
-beneath you, and it hides itself in space. Inside caves and tunnels it shows 0.
+Fly near a planet or moon. An amber **▼ GROUND** readout appears just under the game's own
+altimeter on the right of the flight HUD, and the game's altimeter gets a small **SEA LEVEL**
+label, so you can tell them apart at a glance. GROUND is your height above the terrain directly
+beneath you. Both hide themselves in space. Inside caves and tunnels GROUND shows 0.
 
 ## Keys
 
@@ -78,6 +80,10 @@ None.
 - If a world's gravity or air can't be read, standard values are used and marked with **≈**.
 - **As now** is first added up from the blocks and what they hold (marked **≈**). A moment later
   the game sends the HUD's own figure and the tab switches to it.
+- Tank and battery levels come from the game's HUD figures, so they appear a moment after the
+  tab opens. Battery times are for the batteries alone, without help from generators.
+- Ice on board can only be counted when your PC has the inventories' contents (e.g. single
+  player); otherwise it shows "unknown here".
 - **Full cargo** is the empty ship plus the most weight every cargo hold can take, as the game
   counts cargo capacity (cockpit and tool inventories don't count).
 - The ground altimeter measures from the block you are controlling the ship from (usually the

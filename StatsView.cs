@@ -14,7 +14,10 @@
 //       many EXTRA THRUSTERS of a chosen type it would need to hold the ship up - empty, as
 //       it is now and fully loaded. The thruster type is picked from a drop-down list of
 //       every thruster block in the game.
-//     - thruster types (how well each works in the chosen world's air), and other systems.
+//     - thruster types (how well each works in the chosen world's air).
+//     - FUEL AND POWER: hydrogen and battery levels, how fast they're used (now, hovering and
+//       with everything on) and how long they'd last. Ice counts when there's a generator.
+//     - the ship's other systems.
 //
 //   Clicking a choice just redraws the tab from the same snapshot; nothing in the game is
 //   changed. "Refresh" reads the ship again (e.g. after you've built more thrusters).
@@ -101,11 +104,15 @@ internal sealed class StatsView : UserControl
         Rebuild();
     }
 
-    /// <summary>The game's own weight figure (as on the HUD) has arrived for this snapshot.</summary>
-    public void SetGameMass(ShipSnapshot snap, double kg)
+    /// <summary>The game's own ship status (the HUD's figures) has arrived for this snapshot.</summary>
+    public void SetGameStatus(ShipSnapshot snap, GameStatus status)
     {
-        snap.LiveMassKg = kg;
-        snap.LiveMassFromGame = true;
+        snap.Status = status;
+        if (status.MassKg > 0 && double.IsFinite(status.MassKg))
+        {
+            snap.LiveMassKg = status.MassKg;
+            snap.LiveMassFromGame = true;
+        }
         if (!ReferenceEquals(snap, _snap))
             return;
         // Don't pull the thruster list away while it's open; its next choice redraws anyway.
@@ -145,6 +152,7 @@ internal sealed class StatsView : UserControl
         root.Children.Add(LiftGauge(s, mass, gravity, upLift));
         root.Children.Add(DirectionTable(s, thrust, mass, gravity, air));
         root.Children.Add(ThrusterTypes(s, air, world.Live && s.LiveThrust != null));
+        root.Children.Add(FuelAndPower(s, mass, gravity, air));
         root.Children.Add(Systems(s));
         root.Children.Add(Notes(s, world));
 
@@ -273,10 +281,12 @@ internal sealed class StatsView : UserControl
     {
         var box = Section("BY DIRECTION");
         bool hasGravity = gravity >= 0.01;
-        var option = hasGravity ? ChosenThruster(s, air) : null;
+        var option = hasGravity ? ChosenThruster(s, air, gravity) : null;
         _combo = null;
         if (option != null)
             box.Children.Add(ThrusterPicker(s, option, air, gravity));
+        else if (hasGravity && s.Catalog.Count > 0)
+            box.Children.Add(Line("No thruster type can lift itself on this world, so there are no extra-thruster figures.", _warn, 12));
 
         var loads = new[] { (Load.Empty, "Empty"), (Load.Now, "As now"), (Load.Full, "Full cargo") };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(option != null ? "90,*,*,*,*,*,*" : "90,*,*,*") };
@@ -317,42 +327,61 @@ internal sealed class StatsView : UserControl
 
     private static string LoadName(Load l) => l switch { Load.Empty => "empty", Load.Full => "full", _ => "now" };
 
-    /// <summary>The thruster type picked in the list; at first the type the ship uses most that works here.</summary>
-    private ThrusterOption? ChosenThruster(ShipSnapshot s, float air)
+    /// <summary>
+    /// Can this thruster do any good on the chosen world: does it give thrust in that air, and
+    /// more than enough to lift its own weight? (No atmospheric thrusters on an airless moon, no
+    /// ion thrusters in thick air.)
+    /// </summary>
+    private static bool Usable(ThrusterOption o, float air, double gravity) =>
+        ShipMath.Efficiency(o, air) > 0.05 && o.Force * ShipMath.Efficiency(o, air) > o.BlockMassKg * gravity;
+
+    /// <summary>
+    /// The thruster type picked in the list. At first, and whenever the picked one doesn't work
+    /// on the chosen world, the usable type the ship has most of (or else the strongest usable one).
+    /// </summary>
+    private ThrusterOption? ChosenThruster(ShipSnapshot s, float air, double gravity)
     {
-        if (s.Catalog.Count == 0) return null;
-        var picked = s.Catalog.FirstOrDefault(o => o.Name == _thrusterName);
-        if (picked != null) return picked;
-        picked = s.Catalog.Where(o => o.OnShip > 0 && ShipMath.Efficiency(o, air) > 0.5).OrderByDescending(o => o.OnShip).FirstOrDefault()
-                 ?? s.Catalog.OrderByDescending(o => o.Force * ShipMath.Efficiency(o, air)).First();
+        var usable = s.Catalog.Where(o => Usable(o, air, gravity)).ToList();
+        if (usable.Count == 0) return null;
+        var picked = usable.FirstOrDefault(o => o.Name == _thrusterName)
+                     ?? usable.Where(o => o.OnShip > 0).OrderByDescending(o => o.OnShip).FirstOrDefault()
+                     ?? usable.OrderByDescending(o => o.Force * ShipMath.Efficiency(o, air)).First();
         _thrusterName = picked.Name;
         return picked;
     }
 
-    /// <summary>The drop-down list of thruster blocks for the "extra thrusters" columns.</summary>
+    /// <summary>
+    /// The drop-down list of thruster blocks for the "extra thrusters" columns. Types that don't
+    /// work on the chosen world are greyed out and can't be picked.
+    /// </summary>
     private Control ThrusterPicker(ShipSnapshot s, ThrusterOption chosen, float air, double gravity)
     {
         var row = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 4) };
         var caption = new TextBlock { Text = "Extra thrusters of type", Foreground = _muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
         row.Children.Add(caption);
 
-        var names = s.Catalog.Select(o =>
+        var items = new List<ComboBoxItem>();
+        foreach (var o in s.Catalog)
         {
-            double here = o.Force * ShipMath.Efficiency(o, air);
-            string works = here <= o.BlockMassKg * gravity ? "no lift here" : $"{ShipMath.Force(here)} here";
-            return $"{o.Name}  ·  {works}  ·  {ShipMath.Mass(o.BlockMassKg)}" + (o.OnShip > 0 ? $"  ·  {o.OnShip} on ship" : "");
-        }).ToList();
+            bool ok = Usable(o, air, gravity);
+            items.Add(new ComboBoxItem
+            {
+                Content = o.Name + (o.OnShip > 0 ? $"  ·  {o.OnShip} on ship" : "") + (ok ? "" : "  ·  doesn't work here"),
+                IsEnabled = ok,
+                Foreground = ok ? _text : _muted,
+            });
+        }
         var combo = _combo = new ComboBox
         {
-            ItemsSource = names,
+            ItemsSource = items,
             SelectedIndex = s.Catalog.IndexOf(chosen),
-            MinWidth = 380, FontSize = 13,
+            MinWidth = 260, FontSize = 13,
             MaxDropDownHeight = 360,
         };
         combo.SelectionChanged += (_, _) =>
         {
             int i = combo.SelectedIndex;
-            if (i < 0 || i >= s.Catalog.Count || s.Catalog[i].Name == _thrusterName) return;
+            if (i < 0 || i >= s.Catalog.Count || s.Catalog[i].Name == _thrusterName || !Usable(s.Catalog[i], air, gravity)) return;
             _thrusterName = s.Catalog[i].Name;
             // Redraw after the list has finished closing, not while it is still handling the click.
             Dispatcher.UIThread.Post(Rebuild);
@@ -415,6 +444,93 @@ internal sealed class StatsView : UserControl
         return box;
     }
 
+    // ---------------------------------------------------------------------------------
+    // Fuel and power: how fast they're used and how long they last
+    // ---------------------------------------------------------------------------------
+
+    private Control FuelAndPower(ShipSnapshot s, double mass, double gravity, float air)
+    {
+        var box = Section("FUEL AND POWER");
+        var st = s.Status;
+        var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        void Add(string label, string value, IBrush? brush = null) => wrap.Children.Add(Stat(label, value, brush));
+
+        // ---- Hydrogen
+        double fullH2 = ShipMath.FullUse(s, hydrogen: true);
+        if (fullH2 > 0 || s.HydrogenTanks > 0 || s.GasGenerators > 0)
+        {
+            double? stored = st != null && st.HydrogenMaxL > 0 ? st.HydrogenL : null;
+            double capacity = st != null && st.HydrogenMaxL > 0 ? st.HydrogenMaxL : s.HydrogenCapacityL;
+            Add("Hydrogen in tanks", stored is { } h
+                ? $"{ShipMath.Litres(h)} of {ShipMath.Litres(capacity)} ({(capacity > 0 ? h / capacity * 100 : 0):0}%)"
+                : capacity > 0 ? $"? of {ShipMath.Litres(capacity)}" : "no tanks");
+
+            // Ice counts only if there's a generator to turn it into hydrogen.
+            double fromIce = 0;
+            if (s.GasGenerators > 0)
+            {
+                if (s.IceOnBoard is { } ice)
+                {
+                    fromIce = ice * s.IceToHydrogenL;
+                    Add("Ice on board", $"{ice:#,0} units → {ShipMath.Litres(fromIce)} H₂");
+                }
+                else Add("Ice on board", "unknown here");
+                Add("O2/H2 generators", $"{s.GasGenerators} · up to {ShipMath.Litres(s.GasGeneratorMaxLps * 60)}/min");
+            }
+            else Add("O2/H2 generators", "none · tanks only");
+
+            if (fullH2 > 0)
+            {
+                double hover = ShipMath.HoverHydrogen(s, mass, gravity, air);
+                double total = (stored ?? 0) + fromIce;
+                Add("H₂ use, full thrust", $"{ShipMath.Litres(fullH2 * 60)}/min");
+                if (stored != null)
+                    Add("Lasts at full thrust", ShipMath.Duration(total / fullH2), total / fullH2 < 120 ? _warn : null);
+                if (hover > 0)
+                {
+                    Add("H₂ use, hovering here", $"{ShipMath.Litres(hover * 60)}/min");
+                    if (stored != null)
+                        Add("Lasts hovering", ShipMath.Duration(total / hover), total / hover < 300 ? _warn : null);
+                }
+            }
+        }
+
+        // ---- Batteries
+        double fullKw = s.ThrusterPowerKw + s.PowerUseKw;
+        if (s.Batteries > 0 || (st != null && st.EnergyMaxKws > 0))
+        {
+            double capKwh = st != null && st.EnergyMaxKws > 0 ? st.EnergyMaxKws / 3600 : s.BatteryCapacityKwh;
+            double? kwh = st != null && st.EnergyMaxKws > 0 ? st.EnergyKws / 3600 : null;
+            Add("Battery charge", kwh is { } k
+                ? $"{ShipMath.Energy(k)} of {ShipMath.Energy(capKwh)} ({(capKwh > 0 ? k / capKwh * 100 : 0):0}%)"
+                : $"? of {ShipMath.Energy(capKwh)}");
+            if (st != null)
+            {
+                Add("Power use now", ShipMath.Power(st.EnergyUseKw));
+                if (kwh is { } k2 && st.EnergyUseKw > 0.01)
+                    Add("Batteries last, now", ShipMath.Duration(k2 * 3600 / st.EnergyUseKw), k2 * 3600 / st.EnergyUseKw < 600 ? _warn : null);
+            }
+            if (fullKw > 0)
+            {
+                Add("Power use, all on", ShipMath.Power(fullKw));
+                if (kwh is { } k3)
+                    Add("Batteries last, all on", ShipMath.Duration(k3 * 3600 / fullKw), k3 * 3600 / fullKw < 600 ? _warn : null);
+            }
+        }
+
+        if (wrap.Children.Count == 0)
+        {
+            box.Children.Add(Line("No hydrogen or batteries on this ship.", _muted));
+            return box;
+        }
+        box.Children.Add(wrap);
+        box.Children.Add(Line((st == null ? "Waiting for the game's tank and battery levels... " : "") +
+            "\"All on\": every thruster at full thrust and every block powered. Battery times are for the batteries alone, " +
+            "without help from reactors, solar panels or other generators. Hydrogen times count ice only when the ship has an O2/H2 generator.",
+            _muted, 11));
+        return box;
+    }
+
     private Control Systems(ShipSnapshot s)
     {
         var box = Section("SYSTEMS");
@@ -436,7 +552,6 @@ internal sealed class StatsView : UserControl
             double cover = (s.PowerGenerationKw + s.BatteryOutputKw) / s.ThrusterPowerKw;
             Add("Power for full thrust", cover >= 1 ? "enough" : $"{cover * 100:0}% of needed");
         }
-        if (s.UsesHydrogen) Add("Hydrogen", "used");
         Add("Gyroscopes", s.Gyros > 0 ? $"{s.Gyros} · {ShipMath.Force(s.GyroTorque).Replace("N", "N·m")}" : "none");
         Add("Cockpits / seats", s.Cockpits.ToString());
         if (s.Weapons > 0) Add("Weapons", s.Weapons.ToString());
@@ -444,11 +559,11 @@ internal sealed class StatsView : UserControl
         return box;
     }
 
-    private Control Stat(string label, string value)
+    private Control Stat(string label, string value, IBrush? brush = null)
     {
-        var p = new StackPanel { Width = 170, Margin = new Thickness(0, 0, 10, 8) };
+        var p = new StackPanel { Width = 190, Margin = new Thickness(0, 0, 10, 8) };
         p.Children.Add(new TextBlock { Text = label, Foreground = _muted, FontSize = 11 });
-        p.Children.Add(new TextBlock { Text = value, Foreground = _text, FontSize = 14 });
+        p.Children.Add(new TextBlock { Text = value, Foreground = brush ?? _text, FontSize = 14, TextWrapping = TextWrapping.Wrap });
         return p;
     }
 

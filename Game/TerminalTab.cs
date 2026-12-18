@@ -138,7 +138,7 @@ internal static class TerminalTab
                 if (snap != null) view.Show(snap);
                 else view.ShowMessage(problem ?? "Open the terminal from a block on a ship or station to see its stats.");
             }));
-            if (snap != null && !snap.LiveMassFromGame)
+            if (snap != null)
                 AskForHudMass(view, snap, session, block!);
         }));
     }
@@ -203,14 +203,15 @@ internal static class TerminalTab
         void Check(DispatcherTimer timer)
         {
             bool answered = true;
-            float kg = 0;
+            GameStatus? status = null;
             try
             {
                 if (!answer.IsCompleted)
                     answered = waited.Elapsed > TimeSpan.FromMinutes(10); // the game will never answer
                 else if (answer.TryGetResult(out var model) && model != null)
                 {
-                    kg = model.GridMass;
+                    status = new GameStatus(model.GridMass, model.EnergyAmount, model.EnergyMax, model.EnergyConsumed,
+                        model.HydrogenAmount, model.HydrogenMax);
                     provider.Detach(model); // stop the server sending updates
                 }
             }
@@ -219,9 +220,9 @@ internal static class TerminalTab
             if ((answered || !inTime) && !_loggedMassResult)
             {
                 _loggedMassResult = true;
-                Log.Write(answered && kg > 0 && inTime ? "HUD weight figure received from the game."
-                    : answered ? "The game answered without a weight figure - using the tab's own estimate."
-                               : "The game didn't send the HUD weight figure within a minute - using the tab's own estimate.");
+                Log.Write(answered && status != null && inTime ? "HUD ship status (weight, power, hydrogen) received from the game."
+                    : answered ? "The game answered without a ship status - using the tab's own estimate."
+                               : "The game didn't send the HUD ship status within a minute - using the tab's own estimate.");
             }
             Dispatcher.UIThread.Post(() =>
             {
@@ -230,7 +231,7 @@ internal static class TerminalTab
                     if (answered)
                     {
                         timer.Stop();
-                        if (inTime && kg > 0 && float.IsFinite(kg)) view.SetGameMass(snap, kg);
+                        if (inTime && status != null) view.SetGameStatus(snap, status);
                     }
                 }
                 catch (Exception ex) { NoteMassProblem(ex); }

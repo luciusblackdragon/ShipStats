@@ -40,7 +40,13 @@ internal sealed class ThrustGroup
     public bool KnownClass;              // false = the game's settings for this type weren't found
     public readonly double[] Force = new double[6]; // newtons, per Dir
     public readonly int[] Count = new int[6];       // number of thrusters, per Dir
+    public bool Hydrogen;                // burns hydrogen (otherwise electricity, if anything)
+    public readonly double[] Use = new double[6];   // fuel or power used at full thrust, per Dir (L/s or kW)
 }
+
+/// <summary>What the game's own ship status (the cockpit HUD's figures) says right now.</summary>
+internal sealed record GameStatus(double MassKg, double EnergyKws, double EnergyMaxKws, double EnergyUseKw,
+    double HydrogenL, double HydrogenMaxL);
 
 /// <summary>One thruster block the game offers, for the "extra thrusters needed" choice.</summary>
 internal sealed class ThrusterOption
@@ -80,6 +86,12 @@ internal sealed class ShipSnapshot
     public float HereAirDensity;         // where the ship is now
     public double PowerGenerationKw, BatteryCapacityKwh, BatteryOutputKw, PowerUseKw, ThrusterPowerKw;
     public bool UsesHydrogen;
+    public double HydrogenCapacityL;     // all hydrogen tanks together, from their settings
+    public int HydrogenTanks, GasGenerators;   // gas generators turn ice into hydrogen and oxygen
+    public double IceToHydrogenL;        // hydrogen a generator makes from one unit of ice (the best one)
+    public double GasGeneratorMaxLps;    // hydrogen all generators together can make per second
+    public double? IceOnBoard;           // ice in the ship's inventories, if your PC knows it
+    public GameStatus? Status;           // the HUD's figures, once the game has sent them
     public double GyroTorque;            // N·m
     public int Cockpits, Gyros, Batteries, Generators, CargoBlocks, Weapons;
     public readonly List<WorldOption> Worlds = new();
@@ -176,4 +188,36 @@ internal static class ShipMath
     public static string Energy(double kwh) => kwh >= 1000 ? $"{kwh / 1000:0.##} MWh" : $"{kwh:0.#} kWh";
 
     public static string Meters(double m) => m >= 1000 ? $"{m / 1000:0.##} km" : $"{m:0.#} m";
+
+    public static string Litres(double l) => l >= 1e6 ? $"{l / 1e6:0.##} ML" : l >= 1e4 ? $"{l / 1e3:0.#} kL" : $"{l:0} L";
+
+    /// <summary>A time span in plain words: "45 s", "12 min", "3 h 20 min", "more than 99 h".</summary>
+    public static string Duration(double seconds)
+    {
+        if (double.IsNaN(seconds) || seconds < 0) return "-";
+        if (double.IsInfinity(seconds) || seconds > 99 * 3600) return "more than 99 h";
+        if (seconds < 90) return $"{seconds:0} s";
+        if (seconds < 3600) return $"{seconds / 60:0} min";
+        int h = (int)(seconds / 3600);
+        int m = (int)((seconds - h * 3600) / 60);
+        return m == 0 ? $"{h} h" : $"{h} h {m} min";
+    }
+
+    /// <summary>Total fuel or power the thrusters of one kind use at full thrust (L/s or kW).</summary>
+    public static double FullUse(ShipSnapshot s, bool hydrogen) =>
+        s.Groups.Where(g => g.Hydrogen == hydrogen).Sum(g => g.Use.Sum());
+
+    /// <summary>
+    /// Hydrogen (L/s) used to hover: the upward thrusters at just enough throttle to hold the
+    /// ship against gravity. Thrusters of every kind facing down share the work evenly.
+    /// </summary>
+    public static double HoverHydrogen(ShipSnapshot s, double massKg, double gravity, float air)
+    {
+        if (gravity < 0.01) return 0;
+        int up = (int)Dir.Up;
+        double thrust = ThrustAt(s, air)[up];
+        if (thrust <= 0) return 0;
+        double throttle = Math.Min(1, massKg * gravity / thrust);
+        return throttle * s.Groups.Where(g => g.Hydrogen).Sum(g => g.Use[up] * (Efficiency(g, air) > 0 ? 1 : 0));
+    }
 }

@@ -67,6 +67,14 @@ from the thrusters' settings. The first time, the plugin also compares the two
 and notes in the log whether they agree. They can differ when thrusters are switched off
 or unpowered.
 
+## Fuel and power
+
+The tank and battery levels and the power being used right now come from the same ship status
+the cockpit HUD shows. How fast hydrogen is used comes from each hydrogen thruster's settings
+(its use at full thrust); hovering uses the upward thrusters at just enough throttle to hold
+the ship up. Ice counts only when there's an O2/H2 generator, at the generator's own rate of
+hydrogen per unit of ice. Batteries are worked out on their own: time = charge ÷ power used.
+
 ## The thruster list
 
 The drop-down list comes from the game's own block definitions: every block that has a
@@ -78,8 +86,8 @@ the world. It first picks the thruster type the ship uses most that works on the
 The game's altimeter measures from a fixed "sea level" sphere around the planet. The plugin
 asks the planet for the surface point directly beneath you, the same way the game finds the
 surface for its own checks, and measures the distance to it. It does this at most ten times a
-second. It shows the result in a second copy of the game's own altimeter, so it looks and
-behaves the same, placed on the left with a **GROUND** label.
+second. It shows the result in an amber **▼ GROUND** box just under the game's own altimeter,
+and adds a **SEA LEVEL** label above the game's one, so the two readings can't be confused.
 
 ## When the game updates
 

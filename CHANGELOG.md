@@ -3,6 +3,19 @@
 The version number goes up with every change. It's set in `<Version>` in
 `ShipStats.csproj`, and the SE2 Plugin Loader shows it.
 
+## 0.3.0
+
+- **Thruster names** in the drop-down list are now kind and size, e.g. "Atmospheric 2.5m",
+  "Ion 1m". Types that don't work on the chosen world (atmospheric with no air, ion in thick
+  air) are greyed out and can't be picked.
+- **New: Fuel and power.** Hydrogen in the tanks, use per minute at full thrust and hovering,
+  and how long it lasts (counting ice when there's an O2/H2 generator). Battery charge, power
+  use now and with everything on, and how long the batteries last.
+- **Fixed:** battery capacity was shown 3600 times too big (the game stores kilowatt-seconds).
+- **Fixed:** hydrogen thrusters are now recognised by the fuel they burn.
+- **Ground altimeter** moved under the game's altimeter as an amber "▼ GROUND" readout, and
+  the game's one is labelled "SEA LEVEL".
+
 ## 0.2.0
 
 - **Fixed: "As now" weight was wrong.** It used the physics engine's mass, which isn't what the

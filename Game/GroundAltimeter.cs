@@ -4,18 +4,19 @@
 // IN PLAIN ENGLISH
 //   The game's own altimeter (right of the flight HUD) shows your height above "sea level" -
 //   a fixed sphere around the planet - so over a mountain it can say 900 m while the rock is
-//   just below you. This adds a matching altimeter on the LEFT of the flight HUD (beyond the
-//   speed readout) showing your height above the actual terrain beneath you.
+//   just below you. This adds a small amber "GROUND" readout just UNDER that altimeter,
+//   showing your height above the actual terrain beneath you, and labels the game's own one
+//   "SEA LEVEL" so the two can't be mixed up.
 //
-//   It only appears near a planet or moon, and hides itself in space.
+//   Both only appear near a planet or moon, and hide themselves in space.
 //
 // HOW
 //   1. Every time the game updates the flight HUD's figures, this works out the distance from
 //      the ship down to the planet's surface (at most 10 times a second). It uses the same
 //      surface query the game uses for its own surface checks.
-//   2. When the game builds its altimeter on screen, this places a second copy of the very
-//      same altimeter (so it looks identical) on the other side, with a "GROUND" label.
-//   3. Ten times a second the copy is given the latest ground height.
+//   2. When the game builds its altimeter on screen, this adds the "SEA LEVEL" label above it
+//      and the "GROUND" readout below it, and keeps them lined up with it.
+//   3. Ten times a second the readout is given the latest ground height.
 //
 // THREADS
 //   Step 1 runs wherever the game updates its HUD figures; it only stores one number.
@@ -45,17 +46,13 @@ internal static class GroundAltimeter
     private static Feature _feature = null!;
     private static PropertyInfo? _target;        // FlightHUDViewModel.Target: what you're flying
     private static FieldInfo? _tracker;          // FlightHUDViewModel._planetTracker
-    private static Type? _altimeterType;
-    private static AvaloniaProperty? _altitudeProp, _maxAltitudeProp;
 
     // The latest ground height in metres; NaN = no ground in range (e.g. in space).
     // "volatile" makes sure the screen thread always sees the newest value.
     private static volatile float _ground = float.NaN;
     private static long _nextQuery;              // when the next ground query may run (ms)
 
-    // Our own altimeters, so they aren't mistaken for the game's (they are the same type).
-    private static readonly ConditionalWeakTable<Control, object> Ours = new();
-    // The game's altimeters that already have a partner, so one is never added twice.
+    // The game's altimeters that already have a readout, so one is never added twice.
     private static readonly ConditionalWeakTable<Control, object> Partnered = new();
 
     private static bool _loggedLayout;
@@ -68,12 +65,7 @@ internal static class GroundAltimeter
         f.Postfix(AltimeterType, "OnApplyTemplate", typeof(GroundAltimeter), nameof(ApplyTemplatePostfix));
         _target = f.NeedProperty(typeof(FlightHUDViewModel), "Target");
         _tracker = f.NeedField(typeof(FlightHUDViewModel), "_planetTracker");
-        _altimeterType = f.NeedType(AltimeterType);
-        var alt = f.NeedField(_altimeterType, "AltitudeProperty");
-        var max = f.NeedField(_altimeterType, "MaxAltitudeProperty");
-        _altitudeProp = alt?.GetValue(null) as AvaloniaProperty;
-        _maxAltitudeProp = max?.GetValue(null) as AvaloniaProperty;
-        f.Need("altimeter properties", () => _altitudeProp != null && _maxAltitudeProp != null);
+        f.NeedType(AltimeterType);
     }
 
     // ---------------------------------------------------------------------------------
@@ -118,13 +110,13 @@ internal static class GroundAltimeter
     }
 
     // ---------------------------------------------------------------------------------
-    // 2. Placing the second altimeter
+    // 2. Placing the labels
     // ---------------------------------------------------------------------------------
 
     /// <summary>Runs right after any altimeter gets its look ("template") applied.</summary>
     private static void ApplyTemplatePostfix(TemplatedControl __instance) => _feature.Run(() =>
     {
-        if (Ours.TryGetValue(__instance, out _) || Partnered.TryGetValue(__instance, out _))
+        if (Partnered.TryGetValue(__instance, out _))
             return;
         if (__instance.Parent is not Grid grid)
         {
@@ -138,45 +130,61 @@ internal static class GroundAltimeter
         Dispatcher.UIThread.Post(() => _feature.Run(() => AddPartner(original, grid)));
     });
 
-    private static void AddPartner(TemplatedControl __instance, Grid grid)
+    // Amber, so the ground reading can't be mistaken for the game's white sea-level one.
+    private static IBrush Amber() => new SolidColorBrush(Color.FromArgb(0xFF, 0xF2, 0xB8, 0x3A));
+
+    private static void AddPartner(TemplatedControl altimeter, Grid grid)
     {
-        if (__instance.Parent != grid)
+        if (altimeter.Parent != grid)
             return; // the HUD was rebuilt in the meantime
 
-        // The speed readout sits left of the horizon; the ground altimeter goes left of it.
-        var speedo = grid.Children.OfType<Control>().FirstOrDefault(c => c.GetType().Name == "HUDSpeedometer");
-
-        var ours = (TemplatedControl)Activator.CreateInstance(_altimeterType!, nonPublic: true)!;
-        Ours.Add(ours, new object());
-        ours.Height = __instance.Height > 0 ? __instance.Height : 200;
-        ours.VerticalAlignment = VerticalAlignment.Center;
-        ours.SetValue(_maxAltitudeProp!, __instance.GetValue(_maxAltitudeProp!));
-
-        var panel = new StackPanel
+        // "SEA LEVEL" just above the game's altimeter.
+        var seaLabel = new TextBlock
         {
-            Orientation = Orientation.Vertical,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            IsVisible = false,
+            Text = "SEA LEVEL", FontSize = 11, IsHitTestVisible = false, IsVisible = false,
+            Foreground = new SolidColorBrush(Color.FromArgb(0xB0, 0xE6, 0xEC, 0xF0)),
         };
-        panel.Children.Add(new TextBlock
+
+        // The ground readout just below it: an amber outlined box, "▼ GROUND" and the height.
+        var value = new TextBlock { FontSize = 16, FontWeight = FontWeight.Bold, Foreground = Amber(), Text = "-" };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(new TextBlock { Text = "▼ GROUND", FontSize = 11, Foreground = Amber(), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(value);
+        var box = new Border
         {
-            Text = "GROUND", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center,
-            Foreground = new SolidColorBrush(Color.FromArgb(0xC0, 0xE6, 0xEC, 0xF0)),
-        });
-        panel.Children.Add(ours);
-        Grid.SetColumn(panel, speedo != null ? Grid.GetColumn(speedo) : 0);
-        grid.Children.Add(panel);
+            Child = row, BorderBrush = Amber(), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3),
+            Background = new SolidColorBrush(Color.FromArgb(0x55, 0x00, 0x00, 0x00)),
+            Padding = new Thickness(8, 3), IsHitTestVisible = false, IsVisible = false,
+        };
 
-        // Keep it just left of the speed readout, whatever width that has.
-        void Place() => panel.Margin = new Thickness(0, 10, 20 + (speedo?.Bounds.Width ?? 160) + 30, 15);
+        // Same cell and alignment as the altimeter, centred on it, then nudged above and below it
+        // with a "render offset". That offset only moves where they're drawn - it never changes the
+        // HUD's layout - so placing them can't push the game's own readouts around.
+        foreach (var c in new Control[] { seaLabel, box })
+        {
+            Grid.SetColumn(c, Grid.GetColumn(altimeter));
+            Grid.SetRow(c, Grid.GetRow(altimeter));
+            Grid.SetRowSpan(c, Grid.GetRowSpan(altimeter));
+            c.HorizontalAlignment = altimeter.HorizontalAlignment;
+            c.VerticalAlignment = VerticalAlignment.Center;
+            c.Margin = new Thickness(altimeter.Margin.Left, 0, altimeter.Margin.Right, 0);
+            c.RenderTransform = new TranslateTransform();
+            grid.Children.Add(c);
+        }
+
+        // Keep both just outside the altimeter's top and bottom edges, whatever its height.
+        void Place()
+        {
+            double half = (altimeter.Bounds.Height > 0 ? altimeter.Bounds.Height : altimeter.Height) / 2;
+            if (!double.IsFinite(half) || half <= 0) half = 100;
+            ((TranslateTransform)seaLabel.RenderTransform!).Y = -(half + 10);
+            ((TranslateTransform)box.RenderTransform!).Y = half + 20;
+        }
         Place();
-        if (speedo != null)
-            speedo.PropertyChanged += (_, e) => { if (e.Property == Visual.BoundsProperty) Place(); };
+        altimeter.PropertyChanged += (_, e) => { if (e.Property == Visual.BoundsProperty) _feature.Run(Place); };
 
-        LogLayoutOnce($"Ground altimeter placed (speed readout {(speedo != null ? "found" : "not found")}).");
-        StartFeeding(__instance, ours, panel);
+        LogLayoutOnce("Ground altimeter placed under the sea-level altimeter.");
+        StartFeeding(altimeter, seaLabel, box, value);
     }
 
     private static void LogLayoutOnce(string message)
@@ -190,7 +198,7 @@ internal static class GroundAltimeter
     // 3. Feeding it the latest height
     // ---------------------------------------------------------------------------------
 
-    private static void StartFeeding(TemplatedControl original, TemplatedControl ours, Control panel)
+    private static void StartFeeding(TemplatedControl original, Control seaLabel, Control box, TextBlock value)
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         timer.Tick += (_, _) => _feature.Run(() =>
@@ -198,14 +206,14 @@ internal static class GroundAltimeter
             float g = _ground;
             // Shown only when the game's own altimeter is showing and there's ground in range.
             bool show = original.IsEffectivelyVisible && !original.Classes.Contains("Empty") && float.IsFinite(g);
-            panel.IsVisible = show;
-            if (!show) return;
-            ours.SetValue(_maxAltitudeProp!, original.GetValue(_maxAltitudeProp!));
-            ours.SetValue(_altitudeProp!, (int)Math.Min(g, int.MaxValue));
+            seaLabel.IsVisible = show;
+            box.IsVisible = show;
+            if (show)
+                value.Text = g >= 10000 ? $"{g / 1000:0.0} km" : $"{g:#,0} m";
         });
         // Only tick while it's on screen; the HUD is rebuilt from time to time.
-        panel.AttachedToVisualTree += (_, _) => timer.Start();
-        panel.DetachedFromVisualTree += (_, _) => timer.Stop();
-        if (TopLevel.GetTopLevel(panel) != null) timer.Start();
+        box.AttachedToVisualTree += (_, _) => timer.Start();
+        box.DetachedFromVisualTree += (_, _) => timer.Stop();
+        if (TopLevel.GetTopLevel(box) != null) timer.Start();
     }
 }
