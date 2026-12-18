@@ -1,0 +1,118 @@
+# Ship Stats
+
+A Space Engineers 2 client plugin for the SE2 Plugin Loader. It adds two things:
+
+- **A Stats tab** in every ship's and station's control panel. It shows a blueprint-style
+  picture of the ship from the side and from above, with an arrow for each direction's thrust.
+  It also shows how much the ship can lift, and how it would do on each planet and moon in your
+  world or at any gravity you pick.
+- **A ground altimeter** on the flight HUD. The game's own altimeter shows your height above
+  sea level; this one shows your height above the actual ground beneath you.
+
+## Before you run it
+
+This is a community plugin, not part of the game. A plugin is code that runs inside Space
+Engineers 2 with the same access to your PC as any program you start. Only run it if you trust
+where you got it, and back up any save you care about first.
+
+## Privacy in one line
+
+No internet access and no personal data collected. It only reads your ship; it never changes
+anything in the game. The only file it writes is its own local log, which contains no ship,
+player or place names and has your Windows user name removed. See
+[Privacy and security](docs/PRIVACY-AND-SECURITY.md).
+
+## Install (SE2 Plugin Loader)
+
+Use the folder `ShipStats`, which contains `plugin.json`, `ShipStats.dll` and `0Harmony.dll`.
+Add it to the loader as a local plugin, or copy the folder into
+`%APPDATA%\SpaceEngineers2\PluginLoader\Plugins\`, enable it, and start the game.
+
+It runs alongside other loader plugins: it binds no keys, uses its own Harmony id, and uses the
+same Harmony version (2.4.2) as the other loader plugins.
+
+## Use it
+
+### The Stats tab
+
+1. Open the terminal of any block on a ship or station (for example, press the use key on a
+   cockpit or a control panel).
+2. In the ship tabs at the top (next to Inventory, Control Panel and Production), click
+   **Stats**.
+3. Pick a **gravity**:
+   - **Here**: where the ship is now, using the game's own live thrust figures;
+   - each **planet and moon** in your world;
+   - a fixed value from **0 g to 2 g**. With a fixed value you also pick the **air**: none,
+     thin or full.
+4. Pick a **load**: empty, as it is now, or with every container full.
+
+What you see:
+
+| Part | What it tells you |
+|---|---|
+| **Side and top blueprints** | The ship's outline, shaded by how thick it is. Each arrow is one direction's thrust: a longer arrow means more thrust. The **Up** arrow is green when the ship can hold itself up at the chosen gravity, and red when it can't. |
+| **Lift** | A bar comparing the ship's mass with the most its upward thrust can hold, plus the spare amount or the shortfall. |
+| **By direction** | For forward, backward, up, down, left and right: thrust, acceleration, the heaviest ship it could hold up, and how much is spare. |
+| **Thrusters** | Each thruster type (atmospheric, ion, hydrogen, ...), how many there are, and how strong they are in the chosen air. |
+| **Systems** | Mass, cargo capacity, power generation, batteries, the power the thrusters need at full thrust, gyroscopes, cockpits and weapons. |
+
+Directions are as seen from the main cockpit. If there's no cockpit, the ship's own build
+directions are used, and the tab says so. **Refresh** reads the ship again, for example after
+you've added thrusters.
+
+### The ground altimeter
+
+Fly near a planet or moon. A second altimeter labelled **GROUND** appears on the left of the
+flight HUD, just beyond the speed readout. It shows your height above the terrain directly
+beneath you, and it hides itself in space. Inside caves and tunnels it shows 0.
+
+## Keys
+
+None.
+
+## Known limits
+
+- Built against Space Engineers 2 4.1.1.97 (Steam). A game update can switch a feature off;
+  the log says which.
+- The figures are estimates for planning. Real flight also depends on power, fuel, damage,
+  speed and how full the tanks are.
+- Except for **Here**, thrust comes from each thruster's settings in the game, worked out for
+  the chosen air. The thrust shown for **Here** is the game's own figure.
+- If a world's gravity or air can't be read, standard values are used and marked with **≈**.
+- The ground altimeter measures from the block you are controlling the ship from (usually the
+  cockpit), not from the lowest point of the ship.
+
+## Logs
+
+- Plugin: `%APPDATA%\SpaceEngineers2\ShipStats\`
+- Game: `%APPDATA%\SpaceEngineers2\Temp\Logs\`
+
+What the log lines mean: [Troubleshooting](docs/TROUBLESHOOTING.md).
+
+## Documentation
+
+- [How it works](docs/HOW-IT-WORKS.md): a plain-English tour of what the plugin does and where
+  each part is in the code. Every source file also starts with an **IN PLAIN ENGLISH** summary.
+- [Privacy and security](docs/PRIVACY-AND-SECURITY.md): what it reads, what it writes, and what
+  it never does.
+- [Troubleshooting](docs/TROUBLESHOOTING.md): logs, common questions and reporting bugs.
+- [Changelog](CHANGELOG.md)
+
+## Third-party
+
+Uses [Harmony](https://github.com/pardeike/Harmony) (`0Harmony.dll`), MIT licence; see
+`0Harmony-LICENSE.txt`.
+
+## Build from source
+
+Building runs one local helper script, `tools\find-game.ps1`, to find the game through Steam
+(see [Privacy and security](docs/PRIVACY-AND-SECURITY.md#building-from-source)).
+
+`dotnet build` finds Space Engineers 2 through Steam, builds, and lays out the ready-to-import
+loader folder at `dist\loader\ShipStats\`. Raise `<Version>` in `ShipStats.csproj` for each
+change; it's written into `plugin.json`. To test a build, close the game and copy that folder
+over the plugin's folder in `%APPDATA%\SpaceEngineers2\PluginLoader\Plugins\`.
+
+## Licence
+
+MIT; see [LICENSE](LICENSE).
