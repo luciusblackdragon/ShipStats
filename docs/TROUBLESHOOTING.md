@@ -13,12 +13,15 @@ folder.
 
 | Line | Meaning |
 |---|---|
-| `Plugin loaded (v0.1.0)` | The plugin started. |
+| `Plugin loaded (v0.2.0)` | The plugin started. |
 | `Feature "Stats tab (ship control panel)": ON (2 hooks)` | The Stats tab is working. |
 | `Feature "Ground altimeter (flight HUD)": ON (2 hooks)` | The ground altimeter is working. |
 | `Feature "...": OFF - ...` | A game update changed something that feature needs. The rest of the plugin still works. |
 | `First scan: N blocks, ...` | The first ship was read. It says whether the game's own live thrust and mass were available. |
 | `Thrust check: ...` | A one-off comparison of the worked-out thrust with the game's live figures. "Matches" is the normal case; "missing" usually means some thrusters were off or unpowered; "MIRRORED" would be a bug - please report it. |
+| `HUD weight figure received from the game.` | The "As now" load uses the HUD's exact weight. If instead it says it couldn't be read or didn't arrive, "As now" stays the tab's own estimate (marked ≈). |
+| `Thruster list read: N thruster block(s).` | The game's thruster blocks were listed for the drop-down list (once per game start). |
+| `Thruster list not readable ...` | The game's list of thruster blocks couldn't be read, so the extra-thrusters columns are hidden. |
 | `Ground altimeter placed ...` | The second altimeter was added to the flight HUD. |
 | `Ship scan failed: ...` | One ship couldn't be read. The tab shows a message, and this line helps fix it. |
 

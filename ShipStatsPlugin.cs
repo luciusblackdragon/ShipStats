@@ -18,7 +18,7 @@
 // WHERE THINGS LIVE
 //   Game\      the only code that talks to the game itself (the Stats tab, reading the
 //              ship, the ground altimeter). If a game update breaks something, it's in here.
-//   *.cs       the plugin's own maths and drawing (thrust, lift, the ship outline).
+//   *.cs       the plugin's own maths and drawing (thrust, lift, extra thrusters).
 //   SE2Core\   a small shared safety library: logging, and switching features on only
 //              when every part of the game they need still exists.
 //

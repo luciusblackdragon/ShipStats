@@ -7,17 +7,21 @@
 //   tab, "Stats", to the ship ("Grid") group of tabs.
 //
 //   When you click the tab, it shows "Reading the ship..." at once, asks the main game
-//   thread to look the ship over (Game\ShipScan.cs), and then shows the picture and the
-//   numbers (StatsView.cs).
+//   thread to look the ship over (Game\ShipScan.cs), and then shows the numbers
+//   (StatsView.cs). It also asks the game for the HUD's exact weight figure, which updates
+//   the "As now" load a moment later.
 //
 // THREADS
 //   The tab lives on the screen ("UI") thread; the ship is read on the main game thread;
 //   the finished figures are handed back to the UI thread to be shown.
 // =====================================================================================
+using System.Diagnostics;
 using System.Reflection;
 using Avalonia.Threading;
+using Keen.Game2.Simulation.StreamedUI;
 using Keen.Game2.Client.UI.TerminalScreen;
 using Keen.VRage.Core;
+using Keen.VRage.Core.Game.Components;
 using Keen.VRage.Core.Game.Systems;
 using Keen.VRage.DCS.Components;
 using Keen.VRage.Library.Localization;
@@ -134,6 +138,111 @@ internal static class TerminalTab
                 if (snap != null) view.Show(snap);
                 else view.ShowMessage(problem ?? "Open the terminal from a block on a ship or station to see its stats.");
             }));
+            if (snap != null && !snap.LiveMassFromGame)
+                AskForHudMass(view, snap, session, block!);
         }));
+    }
+
+    // ---------------------------------------------------------------------------------
+    // The HUD's weight figure
+    // ---------------------------------------------------------------------------------
+
+    private static bool _loggedMassProblem, _loggedMassResult;
+
+    /// <summary>
+    /// Asks the game for the same ship status the cockpit HUD shows (it comes from the server),
+    /// waits for the answer, reads the weight and hangs up again. The answer arrives a moment
+    /// later, so the tab first shows its own estimate and then updates. Runs on the main game
+    /// thread; checks for the answer five times a second. An answer after a minute isn't shown
+    /// any more, but is still waited for (up to ten minutes) so the request is always hung up.
+    /// </summary>
+    private static void AskForHudMass(StatsView view, ShipSnapshot snap, Session session, Entity block)
+    {
+        IGridStatusProvider? provider = null;
+        Entity? grid = null;
+        Keen.VRage.Library.Threading.Task<GridStatusModel> answer;
+        try
+        {
+            grid = block.TryGet<Keen.Game2.Simulation.WorldObjects.CubeBlocks.CubeBlockComponent>()?.Grid?.Entity;
+            provider = session.Get<IGridStatusProvider>();
+            if (grid == null || provider == null)
+                return;
+            answer = provider.Attach(grid);
+        }
+        catch (Exception ex)
+        {
+            NoteMassProblem(ex);
+            return;
+        }
+
+        var waited = Stopwatch.StartNew();
+        int checking = 0; // 1 while a check is queued, so checks never pile up
+        Dispatcher.UIThread.Post(() =>
+        {
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+            timer.Tick += (_, _) =>
+            {
+                if (Interlocked.Exchange(ref checking, 1) == 1)
+                    return;
+                try
+                {
+                    Singleton<VRageCore>.Instance.UpdateQueue.Enqueue(() => Check(timer));
+                }
+                catch (Exception ex)
+                {
+                    // The game is closing or leaving the world: stop asking.
+                    timer.Stop();
+                    NoteMassProblem(ex);
+                }
+            };
+            timer.Start();
+        });
+
+        // One check, on the main game thread. Keeps checking until the game has answered, so
+        // the request can always be hung up - even an answer that comes too late to show.
+        void Check(DispatcherTimer timer)
+        {
+            bool answered = true;
+            float kg = 0;
+            try
+            {
+                if (!answer.IsCompleted)
+                    answered = waited.Elapsed > TimeSpan.FromMinutes(10); // the game will never answer
+                else if (answer.TryGetResult(out var model) && model != null)
+                {
+                    kg = model.GridMass;
+                    provider.Detach(model); // stop the server sending updates
+                }
+            }
+            catch (Exception ex) { NoteMassProblem(ex); }
+            bool inTime = waited.Elapsed < TimeSpan.FromMinutes(1);
+            if ((answered || !inTime) && !_loggedMassResult)
+            {
+                _loggedMassResult = true;
+                Log.Write(answered && kg > 0 && inTime ? "HUD weight figure received from the game."
+                    : answered ? "The game answered without a weight figure - using the tab's own estimate."
+                               : "The game didn't send the HUD weight figure within a minute - using the tab's own estimate.");
+            }
+            Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    if (answered)
+                    {
+                        timer.Stop();
+                        if (inTime && kg > 0 && float.IsFinite(kg)) view.SetGameMass(snap, kg);
+                    }
+                }
+                catch (Exception ex) { NoteMassProblem(ex); }
+                Interlocked.Exchange(ref checking, 0);
+            });
+        }
+    }
+
+    private static void NoteMassProblem(Exception ex)
+    {
+        if (_loggedMassProblem) return;
+        _loggedMassProblem = true;
+        Log.Write($"The HUD's weight figure couldn't be read ({ex.GetType().Name}: {ex.Message}) - using the tab's own estimate.");
     }
 }

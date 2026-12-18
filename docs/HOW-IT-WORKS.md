@@ -13,7 +13,7 @@ starts with an **IN PLAIN ENGLISH** summary.
                               │ a "snapshot" of plain numbers
                               ▼
                     StatsView draws it            (screen thread)
-                    ShipMath does the sums each time you pick a gravity or load
+                    ShipMath does the sums each time you pick a world, load or thruster
 
  You fly near a planet ──► GroundAltimeter measures the height to the ground,
                            and shows it in a copy of the game's own altimeter
@@ -28,7 +28,7 @@ starts with an **IN PLAIN ENGLISH** summary.
 | `Game/TerminalTab.cs` | Adds the Stats tab to the ship tabs of the terminal and starts a ship scan when you open it. |
 | `Game/ShipScan.cs` | Looks over the ship and writes down its figures (the "snapshot"). Only reads, never changes anything. |
 | `ShipModel.cs` | The snapshot itself, plus the sums: thrust in any air, lift at any gravity, and number formatting. |
-| `StatsView.cs` | Everything you see in the tab: choices, blueprints, gauge, tables. |
+| `StatsView.cs` | Everything you see in the tab: choices, gauge, tables, the thruster list. |
 | `Game/GroundAltimeter.cs` | The ground altimeter on the flight HUD. |
 | `SE2Core/` | A small shared safety library: the log, and checking that the game still has what a feature needs. |
 
@@ -44,9 +44,19 @@ space and weak in thick air. Hydrogen works everywhere. The plugin uses exactly 
 the game uses.
 
 **Lift.** To hold a ship up against gravity, its upward thrust must be at least *mass ×
-gravity*. Turned around, the heaviest ship a direction can hold up is *thrust ÷ gravity*. The
-**Spare** column is that figure minus the ship's mass. For example, 300 kN of upward thrust at
-1 g (9.81 m/s²) holds about 30.6 t.
+gravity*. Turned around, the heaviest ship a direction can hold up is *thrust ÷ gravity*. For
+example, 300 kN of upward thrust at 1 g (9.81 m/s²) holds about 30.6 t.
+
+**Extra thrusters.** The thrust still missing is *mass × gravity − thrust*. Each extra
+thruster adds its own thrust in that world's air, but also its own weight, so it really adds
+*thrust − its weight × gravity*. The number needed is the missing thrust divided by that,
+rounded up. If a thruster can't even lift itself there (for example an atmospheric thruster
+where there's no air), the table says "can't".
+
+**Weight.** The HUD's weight is every block's own weight plus whatever it is carrying. The
+plugin first adds that up itself, then asks the game for the HUD's exact figure (the same
+request the cockpit HUD makes), reads it once and hangs up. **Full cargo** adds the most weight
+every cargo hold can take, using the game's own rule for what counts as cargo space.
 
 **Acceleration.** *Thrust ÷ mass*, in space. Near a planet, pointing up you get that minus
 gravity.
@@ -57,12 +67,11 @@ from the thrusters' settings. The first time, the plugin also compares the two
 and notes in the log whether they agree. They can differ when thrusters are switched off
 or unpowered.
 
-## The pictures
+## The thruster list
 
-The blueprints are made by laying every block's box flat, from the side and from above. Each
-spot remembers how many blocks are behind it: thicker parts of the ship are drawn brighter.
-Big ships are drawn at a coarser grain, and each row is drawn as a few long strips rather than
-one box per block, so the picture always stays light to draw.
+The drop-down list comes from the game's own block definitions: every block that has a
+thruster part, with its thrust and its weight. It's the same on every PC and doesn't depend on
+the world. It first picks the thruster type the ship uses most that works on the chosen world.
 
 ## The ground altimeter
 

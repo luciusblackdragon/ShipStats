@@ -5,7 +5,8 @@
 //   Walks through every block of the ship once and fills in a ShipSnapshot (see
 //   ShipModel.cs): block count, size, mass, each thruster's force, type and the direction
 //   it pushes, cargo capacity, power, batteries and gyroscopes. It also reads what the
-//   game itself currently says: live mass, live thrust per direction, gravity and air.
+//   game itself currently says: weight with cargo, live thrust per direction, gravity and
+//   air - and lists every thruster block in the game for the "extra thrusters" choice.
 //
 //   It only READS the ship - it never changes anything.
 //
@@ -28,11 +29,13 @@ using Keen.Game2.Simulation.WorldObjects.CubeBlocks.ResourceDistribution.Resourc
 using Keen.Game2.Simulation.WorldObjects.CubeGrids.ResourceDistribution.Resources;
 using Keen.Game2.Simulation.WorldObjects.Items;
 using Keen.Game2.Simulation.WorldObjects.CubeGrids;
+using Keen.Game2.Simulation.WorldObjects.CubeGrids.Physicss;
 using Keen.Game2.Simulation.WorldObjects.Shared.Movement;
 using Keen.VRage.Core.Game.Components;
 using Keen.VRage.Core.Game.Systems;
 using Keen.VRage.Core.Game.GameSystems.Gravity;
 using Keen.VRage.DCS.Components;
+using Keen.VRage.DCS.Definitions;
 using Keen.VRage.Library.Definitions;
 using Keen.VRage.Library.Mathematics;
 using Keen.VRage.Library.Utils;
@@ -47,8 +50,6 @@ internal static class ShipScan
 {
     // Block cells are a quarter of a metre (a small block); grid positions are counted in those.
     private const double CellMeters = 0.25;
-    // The outline pictures are at most this many cells across (big ships are drawn coarser).
-    private const int MaxSilhouetteCells = 96;
 
     private static bool _loggedOnce;
 
@@ -91,7 +92,10 @@ internal static class ShipScan
 
         var classes = ThrustClasses();
         var groups = new Dictionary<string, ThrustGroup>();
+        var used = new Dictionary<ThrusterDefinition, int>(ReferenceEqualityComparer.Instance);
         var boxes = new List<BoundingBoxI>(blocks.Count);
+        double carried = 0;
+        bool carriedKnown = false;
 
         foreach (var b in blocks)
         {
@@ -103,16 +107,29 @@ internal static class ShipScan
             if (def == null)
                 continue;
             try { s.DryMassKg += def.Mass; } catch { }
+            // What the block is carrying right now (cargo, ice, ammo, ...), the same way the game
+            // adds it to the ship's weight. Your PC may not know this on a server.
+            try
+            {
+                if (b.Entity != null)
+                {
+                    carried += IDynamicMassProvider.CollectDynamicMassFor(b.Entity);
+                    carriedKnown = true;
+                }
+            }
+            catch { }
 
             foreach (var part in type.Parts)
-                AddPart(s, b, part, dirVectors, classes, groups);
+                AddPart(s, b, part, dirVectors, classes, groups, used);
         }
         s.Groups.AddRange(groups.Values.OrderByDescending(g => g.Force.Sum()));
 
-        BuildShape(s, boxes, dirVectors);
+        MeasureSize(s, boxes, dirVectors);
+        ReadMass(s, grid, carriedKnown ? carried : null);
         ReadLive(s, grid, dirVectors);
         CheckThrustDirections(s);
         ReadWorlds(s, session, mapping);
+        ReadCatalog(s, classes, used);
 
         if (!_loggedOnce)
         {
@@ -152,15 +169,17 @@ internal static class ShipScan
         if (comp == null) return Nothing;
         if (cache.TryGetValue(comp, out var known)) return known;
 
+        // Every part of the server's list counts (a block can have, say, two cargo holds of the
+        // same kind); from your PC's list only the parts the server's list doesn't already have.
         var parts = new List<Definition>();
-        var seen = new HashSet<Definition>();
+        var fromServer = new HashSet<Definition>(ReferenceEqualityComparer.Instance);
         bool cockpit = false;
         try
         {
             if (mapping != null)
             {
                 var server = mapping.GetServerComposite(entity.GetComposition());
-                foreach (var d in server.Definitions) if (d != null && seen.Add(d)) parts.Add(d);
+                foreach (var d in server.Definitions) if (d != null) { parts.Add(d); fromServer.Add(d); }
                 cockpit |= server.Types.Any(t => CockpitTypes.Contains(t.Name));
             }
         }
@@ -168,7 +187,7 @@ internal static class ShipScan
         try
         {
             var local = entity.GetComposition();
-            foreach (var d in local.Definitions) if (d != null && seen.Add(d)) parts.Add(d);
+            foreach (var d in local.Definitions) if (d != null && !fromServer.Contains(d)) parts.Add(d);
             cockpit |= local.Types.Any(t => CockpitTypes.Contains(t.Name));
         }
         catch { }
@@ -179,12 +198,13 @@ internal static class ShipScan
 
     /// <summary>Adds what one part of a block contributes (thrust, cargo, power, ...).</summary>
     private static void AddPart(ShipSnapshot s, CubeBlockComponent b, Definition part, Vector3I[] dirVectors,
-        Dictionary<string, ThrustClassData> classes, Dictionary<string, ThrustGroup> groups)
+        Dictionary<string, ThrustClassData> classes, Dictionary<string, ThrustGroup> groups, Dictionary<ThrusterDefinition, int> used)
     {
         switch (part)
         {
             case ThrusterDefinition t:
             {
+                used[t] = used.GetValueOrDefault(t) + 1;
                 // Which way this thruster pushes the ship, in the grid, then in cockpit terms.
                 var push = Base6Directions.GetIntVector(b.BlockOrientation.TransformDirection(t.ThrustDirection));
                 int dir = Array.IndexOf(dirVectors, push);
@@ -300,49 +320,28 @@ internal static class ShipScan
     }
 
     // ---------------------------------------------------------------------------------
-    // Shape: size and the two outline pictures
+    // Size
     // ---------------------------------------------------------------------------------
 
-    /// <summary>
-    /// Works out the ship's size and draws two flat outlines: from the SIDE (forward to the right,
-    /// up at the top) and from ABOVE (forward at the top, right to the right). Each cell counts
-    /// how many blocks are behind it, so the picture can be shaded by thickness.
-    /// </summary>
-    private static void BuildShape(ShipSnapshot s, List<BoundingBoxI> boxes, Vector3I[] dirVectors)
+    /// <summary>The ship's length, width and height, measured along the cockpit's directions.</summary>
+    private static void MeasureSize(ShipSnapshot s, List<BoundingBoxI> boxes, Vector3I[] dirVectors)
     {
         if (boxes.Count == 0)
             return;
         Vector3I f = dirVectors[(int)Dir.Forward], u = dirVectors[(int)Dir.Up], r = dirVectors[(int)Dir.Right];
-
-        // Each block's box in cockpit terms: (along forward, along up, along right), in cells.
-        var spans = new List<(int F0, int F1, int U0, int U1, int R0, int R1)>(boxes.Count);
         int fMin = int.MaxValue, fMax = int.MinValue, uMin = int.MaxValue, uMax = int.MinValue, rMin = int.MaxValue, rMax = int.MinValue;
         foreach (var box in boxes)
         {
             var (f0, f1) = Along(box, f);
             var (u0, u1) = Along(box, u);
             var (r0, r1) = Along(box, r);
-            spans.Add((f0, f1, u0, u1, r0, r1));
             fMin = Math.Min(fMin, f0); fMax = Math.Max(fMax, f1);
             uMin = Math.Min(uMin, u0); uMax = Math.Max(uMax, u1);
             rMin = Math.Min(rMin, r0); rMax = Math.Max(rMax, r1);
         }
-        int lenF = fMax - fMin + 1, lenU = uMax - uMin + 1, lenR = rMax - rMin + 1;
-        s.SizeForward = lenF * CellMeters; s.SizeUp = lenU * CellMeters; s.SizeRight = lenR * CellMeters;
-
-        // One scale for both pictures, so they match.
-        int step = Math.Max(1, (int)Math.Ceiling(Math.Max(lenF, Math.Max(lenU, lenR)) / (double)MaxSilhouetteCells));
-        s.Side = NewSilhouette(lenF, lenU, step);
-        s.Top = NewSilhouette(lenR, lenF, step);
-        foreach (var sp in spans)
-        {
-            // Side: x = forward (to the right), y = up (top row = highest).
-            Fill(s.Side, (sp.F0 - fMin) / step, (sp.F1 - fMin) / step, (uMax - sp.U1) / step, (uMax - sp.U0) / step,
-                Math.Max(1, (sp.R1 - sp.R0 + 1) / step));
-            // Top: x = right, y = forward (top row = front).
-            Fill(s.Top, (sp.R0 - rMin) / step, (sp.R1 - rMin) / step, (fMax - sp.F1) / step, (fMax - sp.F0) / step,
-                Math.Max(1, (sp.U1 - sp.U0 + 1) / step));
-        }
+        s.SizeForward = (fMax - fMin + 1) * CellMeters;
+        s.SizeUp = (uMax - uMin + 1) * CellMeters;
+        s.SizeRight = (rMax - rMin + 1) * CellMeters;
     }
 
     /// <summary>The span of a block's box (inclusive cells) along one of the grid's axis directions.</summary>
@@ -354,19 +353,131 @@ internal static class ShipScan
         return a <= b ? (a, b) : (b, a);
     }
 
-    private static Silhouette NewSilhouette(int w, int h, int step)
+    // ---------------------------------------------------------------------------------
+    // Weight right now
+    // ---------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The ship's weight right now, worked out the way the game's HUD does it: every block's own
+    /// weight plus whatever it is carrying. When the game's own total is on your PC (single
+    /// player) that is used; otherwise it's added up here. The tab then also asks the game for
+    /// the exact HUD figure (see TerminalTab.cs), which replaces this one when it arrives.
+    /// (The physics engine keeps a different, rougher mass, so that one isn't used.)
+    /// </summary>
+    private static void ReadMass(ShipSnapshot s, CubeGridComponent grid, double? carried)
     {
-        int cw = Math.Max(1, (w + step - 1) / step), ch = Math.Max(1, (h + step - 1) / step);
-        return new Silhouette { Width = cw, Height = ch, Depth = new int[cw * ch], CellMeters = CellMeters * step };
+        try
+        {
+            if (grid.Entity.TryGet<GridMassComputerComponent>() is { } computer && computer.ComputedMass is > 0 and < 1e12f)
+            {
+                s.LiveMassKg = computer.ComputedMass;
+                s.LiveMassFromGame = true;
+                return;
+            }
+        }
+        catch { }
+        if (carried is { } c && double.IsFinite(c) && c >= 0)
+            s.LiveMassKg = s.DryMassKg + c;
     }
 
-    private static void Fill(Silhouette sil, int x0, int x1, int y0, int y1, int depth)
+    // ---------------------------------------------------------------------------------
+    // Every thruster block in the game, for the "extra thrusters needed" choice
+    // ---------------------------------------------------------------------------------
+
+    /// <summary>One entry of the game's thruster list, and the thruster parts that make it up.</summary>
+    private sealed record CatalogEntry(ThrusterOption Option, HashSet<ThrusterDefinition> Parts);
+
+    // The game's thruster list never changes while it runs, so it's read once and kept.
+    private static List<CatalogEntry>? _catalog;
+
+    /// <summary>
+    /// Lists every block in the game that has a thruster part, with its force and own weight,
+    /// and how many of each this ship has. The list comes from the game's block definitions
+    /// (the same on every PC, not from the world) and is read only the first time.
+    /// </summary>
+    private static void ReadCatalog(ShipSnapshot s, Dictionary<string, ThrustClassData> classes, Dictionary<ThrusterDefinition, int> used)
     {
-        x0 = Math.Clamp(x0, 0, sil.Width - 1); x1 = Math.Clamp(x1, 0, sil.Width - 1);
-        y0 = Math.Clamp(y0, 0, sil.Height - 1); y1 = Math.Clamp(y1, 0, sil.Height - 1);
-        for (int y = y0; y <= y1; y++)
-            for (int x = x0; x <= x1; x++)
-                sil.Depth[y * sil.Width + x] += depth;
+        _catalog ??= BuildCatalog(classes);
+        foreach (var entry in _catalog)
+        {
+            // A copy per scan, so this ship's counts never leak into another ship's tab.
+            var o = entry.Option;
+            s.Catalog.Add(new ThrusterOption
+            {
+                Name = o.Name, Label = o.Label, Force = o.Force, BlockMassKg = o.BlockMassKg,
+                MinAirDensity = o.MinAirDensity, MaxAirDensity = o.MaxAirDensity, WaterOnly = o.WaterOnly, KnownClass = o.KnownClass,
+                OnShip = entry.Parts.Sum(used.GetValueOrDefault),
+            });
+        }
+    }
+
+    private static List<CatalogEntry> BuildCatalog(Dictionary<string, ThrustClassData> classes)
+    {
+        // Blocks with the same name, thrust and weight are one entry (the game can list a block
+        // more than once); blocks that only share a name are kept apart.
+        var entries = new Dictionary<(string, double, double), CatalogEntry>();
+        try
+        {
+            foreach (var composite in Singleton<DefinitionManager>.Instance.GetDefinitionsOfTypeAndDescendants<EntityCompositeDefinition>())
+            {
+                try
+                {
+                    ThrusterDefinition? thruster = null;
+                    CubeBlockDefinition? block = null;
+                    foreach (var d in composite.Definitions)
+                    {
+                        if (d is ThrusterDefinition t) thruster ??= t;
+                        else if (d is CubeBlockDefinition b) block ??= b;
+                    }
+                    if (thruster == null || block == null || thruster.ThrustPower <= 0)
+                        continue;
+
+                    var key = (BlockName(block), (double)thruster.ThrustPower, (double)block.Mass);
+                    if (!entries.TryGetValue(key, out var entry))
+                    {
+                        string cls = thruster.ThrustClass.ToString() ?? "";
+                        var opt = new ThrusterOption { Name = key.Item1, Label = Label(cls), Force = thruster.ThrustPower, BlockMassKg = block.Mass };
+                        if (classes.TryGetValue(cls, out var data))
+                        {
+                            opt.KnownClass = true;
+                            opt.MinAirDensity = data.MinThrustAirDensity;
+                            opt.MaxAirDensity = data.MaxThrustAirDensity;
+                            opt.WaterOnly = data.WaterOnly;
+                        }
+                        entry = new CatalogEntry(opt, new HashSet<ThrusterDefinition>(ReferenceEqualityComparer.Instance));
+                        entries[key] = entry;
+                    }
+                    entry.Parts.Add(thruster);
+                }
+                catch
+                {
+                    // A block that can't be read is left out of the list.
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Thruster list not readable ({ex.Message}) - the extra-thrusters columns are hidden.");
+        }
+
+        var list = entries.Values.Where(e => !e.Option.WaterOnly)
+            .OrderBy(e => e.Option.Label).ThenBy(e => e.Option.Force).ThenBy(e => e.Option.Name).ToList();
+        // Names must be unique for the drop-down list: add the thrust to any that repeat.
+        foreach (var same in list.GroupBy(e => e.Option.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            foreach (var e in same)
+                e.Option.Name = $"{e.Option.Name} ({ShipMath.Force(e.Option.Force)})";
+        Log.Write($"Thruster list read: {list.Count} thruster block(s).");
+        return list;
+    }
+
+    /// <summary>The block's name as the game shows it, or a tidied-up internal name.</summary>
+    private static string BlockName(CubeBlockDefinition block)
+    {
+        string? name = null;
+        try { name = block.UIData?.Name.EvaluateText((Func<string, string?>?)null); } catch { }
+        if (string.IsNullOrWhiteSpace(name) || name.Contains('_') || name.Contains('/'))
+            name = Pretty(block.DebugName);
+        return name.Length > 48 ? name[..48] : name;
     }
 
     /// <summary>
@@ -463,16 +574,10 @@ internal static class ShipScan
     // What the game says right now
     // ---------------------------------------------------------------------------------
 
-    /// <summary>Live mass, live max thrust per direction, gravity and air where the ship is.</summary>
+    /// <summary>Live max thrust per direction, gravity and air where the ship is.</summary>
     private static void ReadLive(ShipSnapshot s, CubeGridComponent grid, Vector3I[] dirVectors)
     {
         var data = grid.Entity.Data;
-        try
-        {
-            if (data.TryGet<RigidBodyMassProperties>(out var mp) && mp.Mass is > 0 and < 1e12f)
-                s.LiveMassKg = mp.Mass;
-        }
-        catch { }
         try
         {
             if (data.TryGet<MaxThrustData>(out var mt))

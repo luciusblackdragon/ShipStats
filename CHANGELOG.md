@@ -3,6 +3,20 @@
 The version number goes up with every change. It's set in `<Version>` in
 `ShipStats.csproj`, and the SE2 Plugin Loader shows it.
 
+## 0.2.0
+
+- **Fixed: "As now" weight was wrong.** It used the physics engine's mass, which isn't what the
+  HUD shows. It now uses the same figure as the HUD (every block plus what it carries), asked
+  from the game when you open the tab.
+- **Fixed: full cargo** could miss a hold when a block has two of the same kind.
+- **New: extra thrusters needed.** The direction table now shows, for empty, as-now and full
+  cargo, how many more thrusters each direction needs to hold the ship up. Pick the thruster
+  type from a drop-down list of every thruster block in the game.
+- **New:** how much cargo the ship could lift off with on the chosen world, and what it's
+  carrying now.
+- **Removed:** the ship pictures, and the fixed 0–2 g and air choices. You now pick from "Here"
+  and the planets and moons in your world.
+
 ## 0.1.0
 
 First version.

@@ -4,10 +4,11 @@ This page sets out plainly what Ship Stats does and doesn't do with your PC and 
 
 ## Summary
 
-- **No internet:** the plugin never connects to the internet or any server, so it sends nothing.
+- **No internet:** the plugin never connects to the internet. The only thing it asks the game
+  for is the ship's status, using the game's own request that the cockpit HUD makes.
 - **No personal data:** it collects nothing about you, your PC or your Steam account.
 - **Read-only in the game:** it only *reads* your ship and the planets. It never changes a
-  block, a setting or your save, and it sends nothing to a multiplayer server.
+  block, a setting or your save.
 - **One local log file:** the only file it writes is its own log, kept on your PC.
 - **No key or input capture:** it doesn't listen to the keyboard or mouse outside its own tab.
 
@@ -15,9 +16,10 @@ This page sets out plainly what Ship Stats does and doesn't do with your PC and 
 
 | What | Why |
 |---|---|
-| The blocks of the ship whose terminal you opened: type, size, position in the ship, mass, and thruster, cargo, power and gyroscope settings | To draw the ship and work out its thrust, lift and systems. |
-| The game's own live figures for that ship: mass, max thrust, gravity and air density | For the **Here** choice and the "as now" load. |
-| The planets and moons your game knows about: their name, surface gravity and air | For the gravity choices. |
+| The blocks of the ship whose terminal you opened: type, size, mass, what they're carrying, and thruster, cargo, power and gyroscope settings | To work out its size, thrust, lift and systems. |
+| The game's own live figures for that ship: weight (the HUD's figure), max thrust, gravity and air density | For the **Here** choice and the "as now" load. |
+| The planets and moons your game knows about: their name, surface gravity and air | For the world choices. |
+| The game's list of thruster blocks: name, thrust and weight | For the "extra thrusters" drop-down list. |
 | Your height above the ground (on the flight HUD) | For the ground altimeter. |
 | Its own program file (`ShipStats.dll`) | A start-up check that every part of the game it uses still exists. |
 
@@ -48,7 +50,10 @@ About the log:
 
 ## Multiplayer
 
-The plugin adds no network traffic. On a server it only uses what the game already sends to
+The plugin's only network traffic is one game request each time you open or refresh the tab:
+it asks for the ship's status (the same request the cockpit HUD makes when you sit in it),
+reads the weight once and then cancels it. The server checks you're allowed to see that ship,
+exactly as it does for the HUD. Apart from that it only uses what the game already sends to
 your PC, so it can't show anything about other players' ships beyond what the game already
 lets you open.
 
@@ -61,7 +66,7 @@ and shown only as plain text.
   A problem turns that one feature off instead of crashing the game.
 - A ship that can't be read shows a message in the tab instead of switching the tab off.
 - Game data is only read on the game's main thread; the screen only receives finished numbers.
-- The ship picture is drawn from a limited number of simple shapes, so a huge ship can't slow
+- The tab is drawn from a fixed, small number of simple text and bar pieces, so a huge ship can't slow
   the screen down.
 - The release build contains no paths from the developer's PC: the build replaces them with
   `/_/`, and no debug-symbol file is produced.

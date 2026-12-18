@@ -2,10 +2,9 @@
 
 A Space Engineers 2 client plugin for the SE2 Plugin Loader. It adds two things:
 
-- **A Stats tab** in every ship's and station's control panel. It shows a blueprint-style
-  picture of the ship from the side and from above, with an arrow for each direction's thrust.
-  It also shows how much the ship can lift, and how it would do on each planet and moon in your
-  world or at any gravity you pick.
+- **A Stats tab** in every ship's and station's control panel. It shows each direction's
+  thrust, how much the ship can lift, how it would do on each planet and moon in your world,
+  and how many extra thrusters of any type it would need to hold itself up there.
 - **A ground altimeter** on the flight HUD. The game's own altimeter shows your height above
   sea level; this one shows your height above the actual ground beneath you.
 
@@ -39,22 +38,20 @@ same Harmony version (2.4.2) as the other loader plugins.
    cockpit or a control panel).
 2. In the ship tabs at the top (next to Inventory, Control Panel and Production), click
    **Stats**.
-3. Pick a **gravity**:
+3. Pick a **world**:
    - **Here**: where the ship is now, using the game's own live thrust figures;
-   - each **planet and moon** in your world;
-   - a fixed value from **0 g to 2 g**. With a fixed value you also pick the **air**: none,
-     thin or full.
-4. Pick a **load**: empty, as it is now, or with every container full.
+   - each **planet and moon** in your world, with its own gravity and air.
+4. Pick a **load**: empty, as it is now (the same weight the HUD shows), or with every
+   container full.
 
 What you see:
 
 | Part | What it tells you |
 |---|---|
-| **Side and top blueprints** | The ship's outline, shaded by how thick it is. Each arrow is one direction's thrust: a longer arrow means more thrust. The **Up** arrow is green when the ship can hold itself up at the chosen gravity, and red when it can't. |
-| **Lift** | A bar comparing the ship's mass with the most its upward thrust can hold, plus the spare amount or the shortfall. |
-| **By direction** | For forward, backward, up, down, left and right: thrust, acceleration, the heaviest ship it could hold up, and how much is spare. |
-| **Thrusters** | Each thruster type (atmospheric, ion, hydrogen, ...), how many there are, and how strong they are in the chosen air. |
-| **Systems** | Mass, cargo capacity, power generation, batteries, the power the thrusters need at full thrust, gyroscopes, cockpits and weapons. |
+| **Lift** | A bar comparing the ship's mass with the most its upward thrust can hold, the spare amount or the shortfall, and how much cargo it could lift off with. |
+| **By direction** | For forward, backward, up, down, left and right: thrust, acceleration and the heaviest ship it could hold up. Then **Extra · Empty / As now / Full cargo**: how many more thrusters of the type picked in the drop-down list that direction needs to hold the ship up (✓ = enough already, "can't" = that type gives no lift there, e.g. atmospheric thrusters on a moon). The new thrusters' own weight is counted. |
+| **Thrusters on this ship** | Each thruster type (atmospheric, ion, hydrogen, ...), how many there are, and how strong they are in the chosen world's air. |
+| **Systems** | Mass empty and now, what it's carrying, cargo capacity, power generation, batteries, the power the thrusters need at full thrust, gyroscopes, cockpits and weapons. |
 
 Directions are as seen from the main cockpit. If there's no cockpit, the ship's own build
 directions are used, and the tab says so. **Refresh** reads the ship again, for example after
@@ -79,6 +76,10 @@ None.
 - Except for **Here**, thrust comes from each thruster's settings in the game, worked out for
   the chosen air. The thrust shown for **Here** is the game's own figure.
 - If a world's gravity or air can't be read, standard values are used and marked with **≈**.
+- **As now** is first added up from the blocks and what they hold (marked **≈**). A moment later
+  the game sends the HUD's own figure and the tab switches to it.
+- **Full cargo** is the empty ship plus the most weight every cargo hold can take, as the game
+  counts cargo capacity (cockpit and tool inventories don't count).
 - The ground altimeter measures from the block you are controlling the ship from (usually the
   cockpit), not from the lowest point of the ship.
 

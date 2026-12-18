@@ -15,6 +15,8 @@
 //     - LIFT: the heaviest total ship that a direction's thrust can hold up against gravity
 //       (thrust divided by gravity).
 //     - SPARE LIFT: lift minus the ship's mass - how much more the ship could carry.
+//     - EXTRA THRUSTERS: how many more thrusters of a chosen type a direction would need to
+//       hold the ship up. Each new thruster's own weight is counted too.
 //
 //   Nothing here talks to the game; it is plain arithmetic on plain numbers.
 //
@@ -40,12 +42,16 @@ internal sealed class ThrustGroup
     public readonly int[] Count = new int[6];       // number of thrusters, per Dir
 }
 
-/// <summary>A flat picture of the ship from one side: how many blocks are behind each cell.</summary>
-internal sealed class Silhouette
+/// <summary>One thruster block the game offers, for the "extra thrusters needed" choice.</summary>
+internal sealed class ThrusterOption
 {
-    public int Width, Height;            // cells
-    public int[] Depth = Array.Empty<int>(); // Width*Height, row by row from the top
-    public double CellMeters;            // size of one cell
+    public string Name = "";             // the block's in-game name
+    public string Label = "";            // its type: "Ion", "Atmospheric", "Hydrogen", ...
+    public double Force;                 // newtons at full strength
+    public double BlockMassKg;           // the block's own weight
+    public float MinAirDensity, MaxAirDensity;
+    public bool WaterOnly, KnownClass;
+    public int OnShip;                   // how many of these the ship already has
 }
 
 /// <summary>A world (planet or moon) the player can pick in the gravity selector.</summary>
@@ -65,7 +71,8 @@ internal sealed class ShipSnapshot
     public bool HasCockpit;              // false = directions are the grid's own axes
     public double SizeForward, SizeUp, SizeRight;   // metres
     public double DryMassKg;             // all blocks, empty
-    public double? LiveMassKg;           // what the game's physics says right now (includes cargo), if known
+    public double? LiveMassKg;           // the ship's weight right now, with what it carries, if known
+    public bool LiveMassFromGame;        // true = the game's own figure (as on the HUD); false = added up here
     public double CargoCapacityKg;       // most cargo the ship's containers can hold
     public readonly List<ThrustGroup> Groups = new();
     public double[]? LiveThrust;         // the game's own current max thrust per Dir (here, now), if known
@@ -75,8 +82,8 @@ internal sealed class ShipSnapshot
     public bool UsesHydrogen;
     public double GyroTorque;            // N·m
     public int Cockpits, Gyros, Batteries, Generators, CargoBlocks, Weapons;
-    public Silhouette Side = new(), Top = new();
     public readonly List<WorldOption> Worlds = new();
+    public readonly List<ThrusterOption> Catalog = new();   // every thruster block in the game
 }
 
 /// <summary>The arithmetic behind the numbers on screen.</summary>
@@ -97,11 +104,16 @@ internal static class ShipMath
     /// The same rule as the game's own GridMovementCollectorComponent.GetThrustEfficiency
     /// (on the surface, not under water).
     /// </summary>
-    public static double Efficiency(ThrustGroup g, float air)
+    public static double Efficiency(ThrustGroup g, float air) =>
+        Efficiency(g.KnownClass, g.WaterOnly, g.MinAirDensity, g.MaxAirDensity, air);
+
+    public static double Efficiency(ThrusterOption t, float air) =>
+        Efficiency(t.KnownClass, t.WaterOnly, t.MinAirDensity, t.MaxAirDensity, air);
+
+    private static double Efficiency(bool known, bool waterOnly, float min, float max, float air)
     {
-        if (!g.KnownClass) return 1.0;
-        if (g.WaterOnly) return 0.0;
-        float min = g.MinAirDensity, max = g.MaxAirDensity;
+        if (!known) return 1.0;
+        if (waterOnly) return 0.0;
         if (max >= min)
             return max - min < 1e-6f ? (air >= max ? 1.0 : 0.0) : Math.Clamp((air - min) / (max - min), 0f, 1f);
         // "Max" below "min" means the type is strongest in thin air (e.g. ion).
@@ -123,6 +135,26 @@ internal static class ShipMath
     /// <summary>The heaviest total ship (kg) a thrust can hold up at this gravity; infinite in zero g.</summary>
     public static double LiftKg(double thrustN, double gravity) =>
         gravity < 0.01 ? double.PositiveInfinity : thrustN / gravity;
+
+    /// <summary>What ExtraThrusters returns when no number of that thruster would do it.</summary>
+    public const int Impossible = -1;
+
+    /// <summary>
+    /// How many more thrusters of type <paramref name="t"/> a direction needs so that its thrust
+    /// can hold a ship of <paramref name="massKg"/> against <paramref name="gravity"/>. 0 = none
+    /// needed. Each added thruster also adds its own weight. Returns Impossible if that type
+    /// can't even hold itself up here (e.g. atmospheric thrusters where there's no air).
+    /// </summary>
+    public static int ExtraThrusters(double thrustN, double massKg, double gravity, ThrusterOption t, float air)
+    {
+        if (gravity < 0.01) return 0;
+        double missing = massKg * gravity - thrustN;
+        if (missing <= 0) return 0;
+        double each = t.Force * Efficiency(t, air) - t.BlockMassKg * gravity;
+        if (each <= 0) return Impossible;
+        double n = Math.Ceiling(missing / each - 1e-9);
+        return n > 99999 ? Impossible : (int)n;
+    }
 
     /// <summary>Acceleration (m/s²) this thrust gives the ship, ignoring gravity.</summary>
     public static double Acceleration(double thrustN, double massKg) => massKg > 0 ? thrustN / massKg : 0;

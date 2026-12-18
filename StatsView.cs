@@ -4,29 +4,27 @@
 // IN PLAIN ENGLISH
 //   Draws the Stats tab from a ShipSnapshot (ShipModel.cs):
 //
-//     - a row of GRAVITY choices: "Here" (where the ship is now), each planet and moon in
-//       your world, and fixed values (0 g to 2 g). With a fixed value you also pick the air.
-//     - a row of LOAD choices: empty, as it is now, or with every container full.
-//     - two BLUEPRINT pictures of the ship - from the side and from above - with an arrow for
-//       each direction's thrust. Longer arrow = more thrust. The UP arrow turns green when
-//       the ship can hold itself up at the chosen gravity, and red when it can't.
-//     - a LIFT gauge: how heavy the ship is against the most its upward thrust can hold.
-//     - a table per direction: thrust, acceleration, the most mass it can hold up, and how
-//       much is spare.
-//     - thruster types (how well each works in the chosen air), and the ship's other systems.
+//     - a row of WORLD choices: "Here" (where the ship is now) and each planet and moon in
+//       your world, with its gravity and air.
+//     - a row of LOAD choices: empty, as it is now (the same weight the HUD shows), or with
+//       every container full.
+//     - a LIFT gauge: how heavy the ship is against the most its upward thrust can hold, and
+//       how much cargo it could lift there.
+//     - a table per direction: thrust, acceleration, the most weight it can hold up, and how
+//       many EXTRA THRUSTERS of a chosen type it would need to hold the ship up - empty, as
+//       it is now and fully loaded. The thruster type is picked from a drop-down list of
+//       every thruster block in the game.
+//     - thruster types (how well each works in the chosen world's air), and other systems.
 //
 //   Clicking a choice just redraws the tab from the same snapshot; nothing in the game is
 //   changed. "Refresh" reads the ship again (e.g. after you've built more thrusters).
-//
-// DRAWING
-//   Everything is made of simple pieces (boxes, lines and text) and the blueprint is drawn as
-//   merged strips rather than one box per block, so even big ships stay light to draw.
 // =====================================================================================
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace ShipStats;
 
@@ -38,32 +36,33 @@ internal sealed class StatsView : UserControl
     // ---- Colours (made per view, never shared, as the interface library expects) -------
     private readonly IBrush _text = Brush(0xFF, 0xE6, 0xEC, 0xF0);
     private readonly IBrush _muted = Brush(0xB0, 0xC8, 0xD2, 0xDC);
-    private readonly IBrush _accent = Brush(0xFF, 0x4F, 0xC3, 0xF7);   // blueprint cyan
+    private readonly IBrush _accent = Brush(0xFF, 0x4F, 0xC3, 0xF7);
     private readonly IBrush _good = Brush(0xFF, 0x6C, 0xD8, 0x6C);
     private readonly IBrush _bad = Brush(0xFF, 0xF0, 0x5A, 0x4A);
     private readonly IBrush _warn = Brush(0xFF, 0xF2, 0xB8, 0x3A);
-    private readonly IBrush _panel = Brush(0x66, 0x08, 0x14, 0x22);
     private readonly IBrush _tile = Brush(0x55, 0x10, 0x16, 0x1C);
     private readonly IBrush _tileHover = Brush(0x88, 0x2A, 0x36, 0x42);
     private readonly IBrush _tileOn = Brush(0xCC, 0x1E, 0x5A, 0x7A);
     private readonly IBrush _track = Brush(0x40, 0xC8, 0xD2, 0xDC);
-    private readonly IBrush _gridLine = Brush(0x22, 0x4F, 0xC3, 0xF7);
-    private readonly IBrush[] _shade =
-    {
-        Brush(0x55, 0x4F, 0xC3, 0xF7), Brush(0x99, 0x4F, 0xC3, 0xF7), Brush(0xE0, 0x7F, 0xD6, 0xFA),
-    };
+    private readonly IBrush _rowShade = Brush(0x22, 0xC8, 0xD2, 0xDC);
 
     private static IBrush Brush(byte a, byte r, byte g, byte b) => new SolidColorBrush(Color.FromArgb(a, r, g, b));
 
     // ---- What's chosen --------------------------------------------------------------
     private enum Load { Empty, Now, Full }
-    private sealed record GravityOption(string Label, double Gravity, float? Air, bool Live, bool Estimated);
+    private sealed record WorldChoice(string Label, double Gravity, float Air, bool Live, bool Estimated);
 
     private ShipSnapshot? _snap;
-    private List<GravityOption> _options = new();
-    private int _choice;                 // index into _options (0 = Here)
-    private float _fixedAir = 1f;        // air for the fixed-gravity choices
+    private List<WorldChoice> _worlds = new();
+    private int _world;                  // index into _worlds (0 = Here)
     private Load _load = Load.Now;
+    private string? _thrusterName;       // the thruster type picked for "extra thrusters"
+    private ComboBox? _combo;            // the thruster drop-down list, while it's on screen
+    private readonly ScrollViewer _scroll = new()
+    {
+        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+    };
 
     public StatsView()
     {
@@ -76,6 +75,7 @@ internal sealed class StatsView : UserControl
     {
         if (_snap != null && message.StartsWith("Reading", StringComparison.Ordinal))
             return; // keep showing the old figures while refreshing; they'll be replaced shortly
+        _snap = null; // a problem message replaces the figures
         Content = new TextBlock
         {
             Text = message, Foreground = _muted, FontSize = 16, TextWrapping = TextWrapping.Wrap,
@@ -87,19 +87,30 @@ internal sealed class StatsView : UserControl
     /// <summary>Shows a freshly read ship.</summary>
     public void Show(ShipSnapshot snap)
     {
-        string? previous = _options.Count > _choice ? _options[_choice].Label : null;
+        string? previous = _worlds.Count > _world ? _worlds[_world].Label : null;
         _snap = snap;
-        _options = new List<GravityOption>
+        _worlds = new List<WorldChoice>
         {
             new($"Here · {ShipMath.Gees(snap.HereGravity)}", snap.HereGravity, snap.HereAirDensity, true, false),
         };
         foreach (var w in snap.Worlds)
-            _options.Add(new GravityOption($"{w.Name} · {(w.Estimated ? "≈" : "")}{ShipMath.Gees(w.Gravity)}", w.Gravity, w.AirDensity, false, w.Estimated));
-        foreach (double g in new[] { 0, 0.25, 0.5, 1, 1.5, 2 })
-            _options.Add(new GravityOption($"{g:0.##} g", g * ShipMath.StandardGravity, null, false, false));
+            _worlds.Add(new WorldChoice($"{w.Name} · {(w.Estimated ? "≈" : "")}{ShipMath.Gees(w.Gravity)}", w.Gravity, w.AirDensity, false, w.Estimated));
         // Keep the same choice across a refresh where possible.
-        int keep = previous == null ? -1 : _options.FindIndex(o => o.Label == previous);
-        _choice = keep >= 0 ? keep : Math.Min(_choice, _options.Count - 1);
+        int keep = previous == null ? -1 : _worlds.FindIndex(o => o.Label == previous);
+        _world = keep >= 0 ? keep : 0;
+        Rebuild();
+    }
+
+    /// <summary>The game's own weight figure (as on the HUD) has arrived for this snapshot.</summary>
+    public void SetGameMass(ShipSnapshot snap, double kg)
+    {
+        snap.LiveMassKg = kg;
+        snap.LiveMassFromGame = true;
+        if (!ReferenceEquals(snap, _snap))
+            return;
+        // Don't pull the thruster list away while it's open; its next choice redraws anyway.
+        if (_combo is { IsDropDownOpen: true })
+            return;
         Rebuild();
     }
 
@@ -111,50 +122,35 @@ internal sealed class StatsView : UserControl
     {
         var s = _snap;
         if (s == null) return;
-        var opt = _options[_choice];
-        float air = opt.Air ?? _fixedAir;
-        double gravity = opt.Gravity;
+        var world = _worlds[Math.Clamp(_world, 0, _worlds.Count - 1)];
+        float air = world.Air;
+        double gravity = world.Gravity;
         // "Here" uses the game's own live thrust figures when it has them - the most exact.
-        double[] thrust = opt.Live && s.LiveThrust != null ? s.LiveThrust : ShipMath.ThrustAt(s, air);
+        double[] thrust = world.Live && s.LiveThrust != null ? s.LiveThrust : ShipMath.ThrustAt(s, air);
         double mass = MassFor(s, _load);
         double upLift = ShipMath.LiftKg(thrust[(int)Dir.Up], gravity);
 
         var root = new StackPanel { Spacing = 10, Margin = new Thickness(18, 12, 18, 18) };
-
         root.Children.Add(Header(s));
-        root.Children.Add(ChoiceRow("GRAVITY", _options.Select(o => o.Label).ToList(), _choice, i => { _choice = i; Rebuild(); }));
-        if (opt.Air == null)
-        {
-            var airs = new[] { (0f, "No air (space)"), (0.5f, "Thin air"), (1f, "Full air") };
-            int airIndex = Array.FindIndex(airs, a => Math.Abs(a.Item1 - _fixedAir) < 0.01f);
-            root.Children.Add(ChoiceRow("AIR", airs.Select(a => a.Item2).ToList(), airIndex, i => { _fixedAir = airs[i].Item1; Rebuild(); }));
-        }
+        root.Children.Add(ChoiceRow("WORLD", _worlds.Select(o => o.Label).ToList(), _world, i => { _world = i; Rebuild(); }));
         var loads = new List<string>
         {
             $"Empty · {ShipMath.Mass(s.DryMassKg)}",
-            s.LiveMassKg is { } live ? $"As now · {ShipMath.Mass(live)}" : "As now · unknown",
+            s.LiveMassKg is { } live ? $"As now · {(s.LiveMassFromGame ? "" : "≈")}{ShipMath.Mass(live)}" : "As now · unknown",
             $"Full cargo · {ShipMath.Mass(s.DryMassKg + s.CargoCapacityKg)}",
         };
         root.Children.Add(ChoiceRow("LOAD", loads, (int)_load, i => { _load = (Load)i; Rebuild(); }));
-
-        // The two blueprints side by side (they wrap underneath each other on a narrow screen).
-        var pictures = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        pictures.Children.Add(Blueprint("SIDE VIEW", s.Side, thrust, mass, gravity, upLift, side: true));
-        pictures.Children.Add(Blueprint("TOP VIEW", s.Top, thrust, mass, gravity, upLift, side: false));
-        root.Children.Add(pictures);
+        root.Children.Add(Line($"Air {AirText(air)}" + (gravity < 0.01 ? " · no gravity" : $" · gravity {ShipMath.Gees(gravity)} ({gravity:0.##} m/s²)"), _muted, 12));
 
         root.Children.Add(LiftGauge(s, mass, gravity, upLift));
-        root.Children.Add(DirectionTable(thrust, mass, gravity));
-        root.Children.Add(ThrusterTypes(s, air, opt.Live && s.LiveThrust != null));
+        root.Children.Add(DirectionTable(s, thrust, mass, gravity, air));
+        root.Children.Add(ThrusterTypes(s, air, world.Live && s.LiveThrust != null));
         root.Children.Add(Systems(s));
-        root.Children.Add(Notes(s, opt));
+        root.Children.Add(Notes(s, world));
 
-        Content = new ScrollViewer
-        {
-            Content = root,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-        };
+        _scroll.Content = root;   // the same scroll box, so the tab keeps its place when redrawn
+        if (!ReferenceEquals(Content, _scroll))
+            Content = _scroll;
     }
 
     private static double MassFor(ShipSnapshot s, Load load) => load switch
@@ -163,6 +159,9 @@ internal sealed class StatsView : UserControl
         Load.Full => s.DryMassKg + s.CargoCapacityKg,
         _ => s.LiveMassKg ?? s.DryMassKg,
     };
+
+    private static string AirText(float air) =>
+        air <= 0.001f ? "none" : air < 0.3f ? $"thin ({air:0.##})" : air < 0.8f ? $"medium ({air:0.##})" : $"full ({air:0.##})";
 
     private Control Header(ShipSnapshot s)
     {
@@ -214,171 +213,6 @@ internal sealed class StatsView : UserControl
     }
 
     // ---------------------------------------------------------------------------------
-    // The blueprint pictures
-    // ---------------------------------------------------------------------------------
-
-    private const double PicW = 380, PicH = 270, ArrowRoom = 62;
-
-    private Control Blueprint(string title, Silhouette sil, double[] thrust, double mass, double gravity, double upLift, bool side)
-    {
-        double max = Math.Max(1, thrust.Max());
-        var canvas = new Canvas { Width = PicW, Height = PicH };
-
-        // The ship's outline, scaled to fit inside the space left for the arrows.
-        double areaW = PicW - 2 * ArrowRoom, areaH = PicH - 2 * ArrowRoom + 20;
-        double cell = Math.Max(0.5, Math.Min(areaW / Math.Max(1, sil.Width), areaH / Math.Max(1, sil.Height)));
-        double shipW = cell * sil.Width, shipH = cell * sil.Height;
-        double x0 = (PicW - shipW) / 2, y0 = (PicH - shipH) / 2;
-        var drawing = new OutlineDrawing(sil, x0, y0, cell, _shade, _gridLine) { Width = PicW, Height = PicH };
-        canvas.Children.Add(drawing);
-
-        // Arrows: (direction, where it points).
-        var arrows = side
-            ? new[] { (Dir.Forward, 1, 0), (Dir.Backward, -1, 0), (Dir.Up, 0, -1), (Dir.Down, 0, 1) }
-            : new[] { (Dir.Right, 1, 0), (Dir.Left, -1, 0) };
-        foreach (var (dir, dx, dy) in arrows)
-        {
-            double t = thrust[(int)dir];
-            IBrush colour = _accent;
-            if (dir == Dir.Up && gravity >= 0.01)
-                colour = upLift >= mass ? _good : _bad;
-            double len = t <= 0 ? 0 : 14 + (ArrowRoom - 26) * Math.Sqrt(t / max);
-            // Start at the edge of the ship, in the middle of that side.
-            double sx = dx > 0 ? x0 + shipW + 4 : dx < 0 ? x0 - 4 : x0 + shipW / 2;
-            double sy = dy > 0 ? y0 + shipH + 4 : dy < 0 ? y0 - 4 : y0 + shipH / 2;
-            drawing.Arrows.Add(new OutlineDrawing.Arrow(sx, sy, dx, dy, len, t <= 0 ? _track : colour));
-
-            // Its label, just beyond the arrow tip.
-            var label = new TextBlock
-            {
-                Text = $"{ShipMath.Name(dir).ToUpperInvariant()}\n{(t <= 0 ? "none" : ShipMath.Force(t))}",
-                Foreground = t <= 0 ? _muted : colour, FontSize = 11, TextAlignment = TextAlignment.Center, Width = 76,
-            };
-            double lx = sx + dx * (len + 6) - 38, ly = sy + dy * (len + 4) - 14;
-            if (dx > 0) lx = Math.Min(PicW - 76, lx + 30);
-            if (dx < 0) lx = Math.Max(0, lx - 30);
-            if (dy < 0) ly -= 14;
-            if (dy > 0) ly += 12;
-            Canvas.SetLeft(label, Math.Clamp(lx, 0, PicW - 76));
-            Canvas.SetTop(label, Math.Clamp(ly, 0, PicH - 30));
-            canvas.Children.Add(label);
-        }
-
-        // Orientation hints.
-        var hint = new TextBlock
-        {
-            Text = side ? "front →" : "↑ front", Foreground = _muted, FontSize = 11,
-        };
-        Canvas.SetLeft(hint, side ? PicW - 60 : 8);
-        Canvas.SetTop(hint, side ? PicH - 18 : 6);
-        canvas.Children.Add(hint);
-        if (side && gravity >= 0.01)
-        {
-            var g = new TextBlock { Text = $"gravity ↓ {ShipMath.Gees(gravity)}", Foreground = _muted, FontSize = 11 };
-            Canvas.SetLeft(g, 8);
-            Canvas.SetTop(g, PicH - 18);
-            canvas.Children.Add(g);
-        }
-
-        var box = new StackPanel { Margin = new Thickness(6) };
-        box.Children.Add(new TextBlock { Text = title, Foreground = _muted, FontSize = 12, Margin = new Thickness(4, 0, 0, 2) });
-        box.Children.Add(new Border { Background = _panel, CornerRadius = new CornerRadius(4), Child = canvas });
-        return box;
-    }
-
-    /// <summary>
-    /// Draws the ship outline (shaded by how thick the ship is there), a faint blueprint grid and
-    /// the thrust arrows.
-    /// </summary>
-    private sealed class OutlineDrawing : Control
-    {
-        public sealed record Arrow(double X, double Y, int Dx, int Dy, double Length, IBrush Brush);
-
-        public readonly List<Arrow> Arrows = new();
-        private readonly List<(Rect Rect, int Level)> _strips = new();
-        private readonly IBrush[] _shade;
-        private readonly Pen _grid;
-        private readonly double _x0, _y0, _w, _h;
-
-        // The most boxes drawn for one outline; above this the shading is dropped so the
-        // strips merge into fewer, longer ones.
-        private const int MaxStrips = 240;
-
-        public OutlineDrawing(Silhouette sil, double x0, double y0, double cell, IBrush[] shade, IBrush gridLine)
-        {
-            _shade = shade;
-            _grid = new Pen(gridLine, 1);
-            _x0 = x0; _y0 = y0; _w = cell * sil.Width; _h = cell * sil.Height;
-            IsHitTestVisible = false;
-            BuildStrips(sil, cell, shaded: true, rows: 1);
-            // Too many? Drop the shading; still too many? Merge rows together, coarser each time.
-            for (int rows = 1; _strips.Count > MaxStrips && rows <= sil.Height; rows *= 2)
-            {
-                _strips.Clear();
-                BuildStrips(sil, cell, shaded: false, rows: rows);
-            }
-        }
-
-        /// <summary>Turns each row of cells into a few long strips of the same shade.</summary>
-        private void BuildStrips(Silhouette sil, double cell, bool shaded, int rows)
-        {
-            int maxDepth = Math.Max(1, sil.Depth.Length == 0 ? 1 : sil.Depth.Max());
-            // A cell of a merged row counts as filled if any of the rows in it are filled there.
-            int At(int x, int y0)
-            {
-                int d = 0;
-                for (int y = y0; y < Math.Min(sil.Height, y0 + rows); y++) d = Math.Max(d, sil.Depth[y * sil.Width + x]);
-                return Level(d, maxDepth, shaded);
-            }
-            for (int y = 0; y < sil.Height; y += rows)
-            {
-                double h = Math.Min(rows, sil.Height - y) * cell;
-                int x = 0;
-                while (x < sil.Width)
-                {
-                    int level = At(x, y);
-                    int start = x;
-                    while (x < sil.Width && At(x, y) == level) x++;
-                    if (level > 0)
-                        _strips.Add((new Rect(_x0 + start * cell, _y0 + y * cell, (x - start) * cell + 0.5, h + 0.5), level));
-                }
-            }
-        }
-
-        private static int Level(int depth, int maxDepth, bool shaded)
-        {
-            if (depth <= 0) return 0;
-            if (!shaded) return 2;
-            double f = depth / (double)maxDepth;
-            return f < 0.34 ? 1 : f < 0.67 ? 2 : 3;
-        }
-
-        public override void Render(DrawingContext ctx)
-        {
-            // Faint blueprint grid: about ten lines each way.
-            double step = Math.Max(16, Math.Max(Bounds.Width, Bounds.Height) / 12);
-            for (double x = step / 2; x < Bounds.Width; x += step) ctx.DrawLine(_grid, new Point(x, 0), new Point(x, Bounds.Height));
-            for (double y = step / 2; y < Bounds.Height; y += step) ctx.DrawLine(_grid, new Point(0, y), new Point(Bounds.Width, y));
-
-            foreach (var (rect, level) in _strips)
-                ctx.FillRectangle(_shade[Math.Clamp(level - 1, 0, _shade.Length - 1)], rect);
-
-            foreach (var a in Arrows)
-            {
-                if (a.Length <= 0) continue;
-                var pen = new Pen(a.Brush, 3);
-                var tip = new Point(a.X + a.Dx * a.Length, a.Y + a.Dy * a.Length);
-                ctx.DrawLine(pen, new Point(a.X, a.Y), tip);
-                // Arrow head: two short lines back from the tip.
-                double px = -a.Dy, py = a.Dx; // at right angles to the arrow
-                var back = new Point(tip.X - a.Dx * 8, tip.Y - a.Dy * 8);
-                ctx.DrawLine(pen, tip, new Point(back.X + px * 6, back.Y + py * 6));
-                ctx.DrawLine(pen, tip, new Point(back.X - px * 6, back.Y - py * 6));
-            }
-        }
-    }
-
-    // ---------------------------------------------------------------------------------
     // The lift gauge
     // ---------------------------------------------------------------------------------
 
@@ -405,8 +239,18 @@ internal sealed class StatsView : UserControl
             ? $"Can hold itself up · {ShipMath.Mass(upLift - mass)} spare ({(upLift / mass - 1) * 100:0}% margin)"
             : $"Too heavy to hold itself up by {ShipMath.Mass(mass - upLift)}";
         box.Children.Add(Line(verdict, ok ? _good : _bad, 14));
-        box.Children.Add(Line($"Ship {ShipMath.Mass(mass)}   ·   upward thrust holds up to {ShipMath.Mass(upLift)} at {ShipMath.Gees(gravity)}" +
-                              (s.CargoCapacityKg > 0 ? $"   ·   full cargo {ShipMath.Mass(full)}" : ""), _muted, 12));
+
+        // How much cargo the empty ship could lift off here, against what its containers hold.
+        double cargoLift = upLift - s.DryMassKg;
+        string cargo = cargoLift <= 0
+            ? "Can't lift off empty here."
+            : s.CargoCapacityKg <= 0
+                ? $"Could lift {ShipMath.Mass(cargoLift)} of cargo (no cargo containers)."
+                : cargoLift >= s.CargoCapacityKg
+                    ? $"Can lift off with every container full ({ShipMath.Mass(s.CargoCapacityKg)}), with {ShipMath.Mass(cargoLift - s.CargoCapacityKg)} to spare."
+                    : $"Can lift off with up to {ShipMath.Mass(cargoLift)} of cargo - {cargoLift / s.CargoCapacityKg * 100:0}% of the {ShipMath.Mass(s.CargoCapacityKg)} the containers hold.";
+        box.Children.Add(Line(cargo, _text, 13));
+        box.Children.Add(Line($"Ship {ShipMath.Mass(mass)}   ·   upward thrust holds up to {ShipMath.Mass(upLift)} at {ShipMath.Gees(gravity)}", _muted, 12));
         return box;
     }
 
@@ -422,48 +266,127 @@ internal sealed class StatsView : UserControl
     }
 
     // ---------------------------------------------------------------------------------
-    // The table, thruster types and other systems
+    // The table
     // ---------------------------------------------------------------------------------
 
-    private Control DirectionTable(double[] thrust, double mass, double gravity)
+    private Control DirectionTable(ShipSnapshot s, double[] thrust, double mass, double gravity, float air)
     {
         var box = Section("BY DIRECTION");
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("100,*,*,*,*") };
-        string liftHead = gravity < 0.01 ? "Holds up" : $"Holds up at {ShipMath.Gees(gravity)}";
-        AddRow(grid, 0, _muted, 12, "Direction", "Thrust", "Acceleration", liftHead, "Spare");
+        bool hasGravity = gravity >= 0.01;
+        var option = hasGravity ? ChosenThruster(s, air) : null;
+        _combo = null;
+        if (option != null)
+            box.Children.Add(ThrusterPicker(s, option, air, gravity));
+
+        var loads = new[] { (Load.Empty, "Empty"), (Load.Now, "As now"), (Load.Full, "Full cargo") };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(option != null ? "90,*,*,*,*,*,*" : "90,*,*,*") };
+        string liftHead = hasGravity ? $"Holds up at {ShipMath.Gees(gravity)}" : "Holds up";
+        var head = new List<string> { "Direction", "Thrust", $"Accel. ({LoadName(_load)})", liftHead };
+        if (option != null)
+            head.AddRange(loads.Select(l => $"Extra · {l.Item2}"));
+        AddRow(grid, 0, null, head.Select(h => (h, _muted)).ToArray(), 12);
+
         int row = 1;
         foreach (var d in ShipMath.AllDirs)
         {
             double t = thrust[(int)d];
             double lift = ShipMath.LiftKg(t, gravity);
-            double spare = lift - mass;
-            var brush = t <= 0 ? _muted : _text;
-            string spareText = double.IsInfinity(spare) ? "-" : spare >= 0 ? $"+{ShipMath.Mass(spare)}" : $"−{ShipMath.Mass(-spare)}";
-            AddRow(grid, row++, brush, 13, ShipMath.Name(d), t <= 0 ? "none" : ShipMath.Force(t),
-                ShipMath.Accel(ShipMath.Acceleration(t, mass)), double.IsInfinity(lift) ? "any" : ShipMath.Mass(lift), spareText);
-            if (!double.IsInfinity(spare) && t > 0)
-                ((TextBlock)grid.Children[^1]).Foreground = spare >= 0 ? _good : _warn;
+            var main = t <= 0 ? _muted : _text;
+            var cells = new List<(string, IBrush)>
+            {
+                (ShipMath.Name(d), main),
+                (t <= 0 ? "none" : ShipMath.Force(t), main),
+                (ShipMath.Accel(ShipMath.Acceleration(t, mass)), main),
+                (double.IsInfinity(lift) ? "any" : ShipMath.Mass(lift), !hasGravity ? main : lift >= mass ? _good : _warn),
+            };
+            if (option != null)
+                foreach (var (load, _) in loads)
+                {
+                    int n = ShipMath.ExtraThrusters(t, MassFor(s, load), gravity, option, air);
+                    cells.Add(n == 0 ? ("✓ enough", _good) : n == ShipMath.Impossible ? ("can't", _bad) : ($"+{n}", _warn));
+                }
+            AddRow(grid, row, row % 2 == 0 ? _rowShade : null, cells.ToArray(), 13);
+            row++;
         }
         box.Children.Add(grid);
-        box.Children.Add(Line("\"Holds up\": the heaviest ship that direction's thrusters could hold against gravity if it pointed straight up.", _muted, 11));
+        box.Children.Add(Line("\"Holds up\": the heaviest ship that direction's thrusters could hold against gravity if that side faced the ground. " +
+                              (option != null ? "\"Extra\": how many more of the chosen thruster that direction needs to hold the ship up (their own weight counted)." : ""),
+                              _muted, 11));
         return box;
     }
 
-    private static void AddRow(Grid grid, int row, IBrush brush, double size, params string[] cells)
+    private static string LoadName(Load l) => l switch { Load.Empty => "empty", Load.Full => "full", _ => "now" };
+
+    /// <summary>The thruster type picked in the list; at first the type the ship uses most that works here.</summary>
+    private ThrusterOption? ChosenThruster(ShipSnapshot s, float air)
+    {
+        if (s.Catalog.Count == 0) return null;
+        var picked = s.Catalog.FirstOrDefault(o => o.Name == _thrusterName);
+        if (picked != null) return picked;
+        picked = s.Catalog.Where(o => o.OnShip > 0 && ShipMath.Efficiency(o, air) > 0.5).OrderByDescending(o => o.OnShip).FirstOrDefault()
+                 ?? s.Catalog.OrderByDescending(o => o.Force * ShipMath.Efficiency(o, air)).First();
+        _thrusterName = picked.Name;
+        return picked;
+    }
+
+    /// <summary>The drop-down list of thruster blocks for the "extra thrusters" columns.</summary>
+    private Control ThrusterPicker(ShipSnapshot s, ThrusterOption chosen, float air, double gravity)
+    {
+        var row = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 4) };
+        var caption = new TextBlock { Text = "Extra thrusters of type", Foreground = _muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        row.Children.Add(caption);
+
+        var names = s.Catalog.Select(o =>
+        {
+            double here = o.Force * ShipMath.Efficiency(o, air);
+            string works = here <= o.BlockMassKg * gravity ? "no lift here" : $"{ShipMath.Force(here)} here";
+            return $"{o.Name}  ·  {works}  ·  {ShipMath.Mass(o.BlockMassKg)}" + (o.OnShip > 0 ? $"  ·  {o.OnShip} on ship" : "");
+        }).ToList();
+        var combo = _combo = new ComboBox
+        {
+            ItemsSource = names,
+            SelectedIndex = s.Catalog.IndexOf(chosen),
+            MinWidth = 380, FontSize = 13,
+            MaxDropDownHeight = 360,
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            int i = combo.SelectedIndex;
+            if (i < 0 || i >= s.Catalog.Count || s.Catalog[i].Name == _thrusterName) return;
+            _thrusterName = s.Catalog[i].Name;
+            // Redraw after the list has finished closing, not while it is still handling the click.
+            Dispatcher.UIThread.Post(Rebuild);
+        };
+        row.Children.Add(combo);
+        return row;
+    }
+
+    private static void AddRow(Grid grid, int row, IBrush? shade, (string Text, IBrush Brush)[] cells, double size)
     {
         grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        if (shade != null)
+        {
+            var band = new Border { Background = shade };
+            Grid.SetRow(band, row);
+            Grid.SetColumnSpan(band, cells.Length);
+            grid.Children.Add(band);
+        }
         for (int c = 0; c < cells.Length; c++)
         {
-            var tb = new TextBlock { Text = cells[c], Foreground = brush, FontSize = size, Margin = new Thickness(0, 2, 8, 2) };
+            var tb = new TextBlock { Text = cells[c].Text, Foreground = cells[c].Brush, FontSize = size, Margin = new Thickness(4, 3, 8, 3) };
             Grid.SetRow(tb, row);
             Grid.SetColumn(tb, c);
             grid.Children.Add(tb);
         }
     }
 
+    // ---------------------------------------------------------------------------------
+    // Thruster types and other systems
+    // ---------------------------------------------------------------------------------
+
     private Control ThrusterTypes(ShipSnapshot s, float air, bool live)
     {
-        var box = Section("THRUSTERS");
+        var box = Section("THRUSTERS ON THIS SHIP");
         if (s.Groups.Count == 0)
         {
             box.Children.Add(Line("No thrusters found.", _muted));
@@ -487,7 +410,7 @@ internal sealed class StatsView : UserControl
             row.Children.Add(name); row.Children.Add(bar); row.Children.Add(value);
             box.Children.Add(row);
         }
-        box.Children.Add(Line($"Strength in the chosen air (density {air:0.##}). " +
+        box.Children.Add(Line($"Strength in the chosen world's air. " +
                               (live ? "The thrust figures above are the game's own live values." : "Worked out from each thruster's settings."), _muted, 11));
         return box;
     }
@@ -498,8 +421,12 @@ internal sealed class StatsView : UserControl
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
         void Add(string label, string value) => wrap.Children.Add(Stat(label, value));
         Add("Mass (empty)", ShipMath.Mass(s.DryMassKg));
-        if (s.LiveMassKg is { } live) Add("Mass (now)", ShipMath.Mass(live));
-        Add("Cargo capacity", s.CargoCapacityKg > 0 ? ShipMath.Mass(s.CargoCapacityKg) : "none");
+        if (s.LiveMassKg is { } live)
+        {
+            Add(s.LiveMassFromGame ? "Mass (now, as HUD)" : "Mass (now, estimate)", ShipMath.Mass(live));
+            Add("Carrying now", ShipMath.Mass(Math.Max(0, live - s.DryMassKg)));
+        }
+        Add("Cargo capacity", s.CargoCapacityKg > 0 ? $"{ShipMath.Mass(s.CargoCapacityKg)} · {s.CargoBlocks} hold(s)" : "none");
         Add("Power generation", ShipMath.Power(s.PowerGenerationKw));
         Add("Batteries", s.Batteries > 0 ? $"{ShipMath.Energy(s.BatteryCapacityKwh)} · {ShipMath.Power(s.BatteryOutputKw)}" : "none");
         if (s.ThrusterPowerKw > 0) Add("Thrusters at full power", ShipMath.Power(s.ThrusterPowerKw));
@@ -525,13 +452,17 @@ internal sealed class StatsView : UserControl
         return p;
     }
 
-    private Control Notes(ShipSnapshot s, GravityOption opt)
+    private Control Notes(ShipSnapshot s, WorldChoice world)
     {
         var box = new StackPanel { Spacing = 2 };
         if (!s.HasCockpit)
             box.Children.Add(Line("No cockpit found: directions are the ship's own build directions.", _warn, 11));
-        if (opt.Estimated)
+        if (world.Estimated)
             box.Children.Add(Line("≈ This world's own gravity or air couldn't be read, so standard values are used.", _muted, 11));
+        if (s.LiveMassKg != null && !s.LiveMassFromGame)
+            box.Children.Add(Line("≈ \"As now\" is added up from the blocks; it changes to the HUD's exact figure as soon as the game sends it.", _muted, 11));
+        if (s.Worlds.Count == 0)
+            box.Children.Add(Line("No planets or moons found in this world, so only \"Here\" is offered.", _muted, 11));
         box.Children.Add(Line("Estimates for planning: real flight also depends on power, fuel, damage and speed.", _muted, 11));
         return box;
     }
