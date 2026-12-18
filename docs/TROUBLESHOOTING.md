@@ -15,14 +15,12 @@ folder.
 |---|---|
 | `Plugin loaded (v0.3.0)` | The plugin started. |
 | `Feature "Stats tab (ship control panel)": ON (2 hooks)` | The Stats tab is working. |
-| `Feature "Ground altimeter (flight HUD)": ON (2 hooks)` | The ground altimeter is working. |
 | `Feature "...": OFF - ...` | A game update changed something that feature needs. The rest of the plugin still works. |
 | `First scan: N blocks, ...` | The first ship was read. It says whether the game's own live thrust and mass were available. |
 | `Thrust check: ...` | A one-off comparison of the worked-out thrust with the game's live figures. "Matches" is the normal case; "missing" usually means some thrusters were off or unpowered; "MIRRORED" would be a bug - please report it. |
 | `HUD ship status (weight, power, hydrogen) received from the game.` | The "As now" load uses the HUD's exact weight, and tank and battery levels are shown. If instead it says it couldn't be read or didn't arrive, "As now" stays the tab's own estimate (marked ≈). |
 | `Thruster list read: N thruster block(s).` | The game's thruster blocks were listed for the drop-down list (once per game start). |
 | `Thruster list not readable ...` | The game's list of thruster blocks couldn't be read, so the extra-thrusters columns are hidden. |
-| `Ground altimeter placed ...` | The GROUND readout was added under the game's altimeter. |
 | `Ship scan failed: ...` | One ship couldn't be read. The tab shows a message, and this line helps fix it. |
 
 ## Common questions
@@ -45,11 +43,7 @@ standard values: 1 g with air for a planet, and 0.25 g with no air for a moon.
 ship's own build directions are used and the tab says so. If the arrows point the opposite way
 to the real thrusters, please report it with your log.
 
-**The GROUND altimeter is in a strange place or overlaps something.** Its position is worked
-out from the game's own flight HUD layout. Please report it with a screenshot and your log.
-
-**The GROUND altimeter doesn't appear.** It only shows near a planet or moon and when the
-game's own altimeter is showing. Check that the log says `Feature "Ground altimeter (flight HUD)": ON`.
+**Where did the GROUND altimeter go?** It moved to the Improved Flight Controls plugin in 0.4.0.
 
 ## Reporting a bug
 

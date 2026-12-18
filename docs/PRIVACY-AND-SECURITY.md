@@ -20,10 +20,9 @@ This page sets out plainly what Ship Stats does and doesn't do with your PC and 
 | The game's own live figures for that ship: weight (the HUD's figure), max thrust, gravity and air density | For the **Here** choice and the "as now" load. |
 | The planets and moons your game knows about: their name, surface gravity and air | For the world choices. |
 | The game's list of thruster blocks: name, thrust and weight | For the "extra thrusters" drop-down list. |
-| Your height above the ground (on the flight HUD) | For the ground altimeter. |
 | Its own program file (`ShipStats.dll`) | A start-up check that every part of the game it uses still exists. |
 
-It reads these from the game's memory, and only while the Stats tab or the flight HUD is open.
+It reads these from the game's memory, and only while the Stats tab is open.
 None of it is saved or sent anywhere. It doesn't read your saves, documents, browser, other
 programs or any other files.
 

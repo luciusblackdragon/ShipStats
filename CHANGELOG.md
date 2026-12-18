@@ -3,6 +3,12 @@
 The version number goes up with every change. It's set in `<Version>` in
 `ShipStats.csproj`, and the SE2 Plugin Loader shows it.
 
+## 0.4.0
+
+- **The ground altimeter has moved** to the new Improved Flight Controls plugin, with the other
+  flight aids. Ship Stats is now just the Stats tab. Install Improved Flight Controls to keep
+  the GROUND readout.
+
 ## 0.3.2
 
 - **Fixed: battery "all on" time could be longer than "now".** Block settings miss much of what

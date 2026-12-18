@@ -14,9 +14,6 @@ starts with an **IN PLAIN ENGLISH** summary.
                               ▼
                     StatsView draws it            (screen thread)
                     ShipMath does the sums each time you pick a world, load or thruster
-
- You fly near a planet ──► GroundAltimeter measures the height to the ground,
-                           and shows it in a copy of the game's own altimeter
 ```
 
 ## The files
@@ -29,7 +26,6 @@ starts with an **IN PLAIN ENGLISH** summary.
 | `Game/ShipScan.cs` | Looks over the ship and writes down its figures (the "snapshot"). Only reads, never changes anything. |
 | `ShipModel.cs` | The snapshot itself, plus the sums: thrust in any air, lift at any gravity, and number formatting. |
 | `StatsView.cs` | Everything you see in the tab: choices, gauge, tables, the thruster list. |
-| `Game/GroundAltimeter.cs` | The ground altimeter on the flight HUD. |
 | `SE2Core/` | A small shared safety library: the log, and checking that the game still has what a feature needs. |
 
 ## The sums, in words
@@ -82,14 +78,6 @@ hydrogen per unit of ice. Batteries are worked out on their own: time = charge �
 The drop-down list comes from the game's own block definitions: every block that has a
 thruster part, with its thrust and its weight. It's the same on every PC and doesn't depend on
 the world. It first picks the thruster type the ship uses most that works on the chosen world.
-
-## The ground altimeter
-
-The game's altimeter measures from a fixed "sea level" sphere around the planet. The plugin
-asks the planet for the surface point directly beneath you, the same way the game finds the
-surface for its own checks, and measures the distance to it. It does this at most ten times a
-second. It shows the result in an amber **▼ GROUND** box just under the game's own altimeter,
-and adds a **SEA LEVEL** label above the game's one, so the two readings can't be confused.
 
 ## When the game updates
 

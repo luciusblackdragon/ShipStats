@@ -7,9 +7,9 @@
 //   still there; if a game update has changed something, only that feature stays off (and
 //   the log says why) - the game and the other feature carry on normally.
 //
-//   The features:
+//   The feature:
 //     Stats tab          the "Stats" tab in a ship's control panel (Game\TerminalTab.cs)
-//     Ground altimeter   height above the terrain on the flight HUD (Game\GroundAltimeter.cs)
+//   (The ground altimeter moved to the Improved Flight Controls plugin in 0.4.0.)
 // =====================================================================================
 using SE2Core;
 
@@ -18,11 +18,10 @@ namespace ShipStats.Game;
 [FeatureDeclarations]
 internal static class Hooks
 {
-    public static Feature StatsTab = null!, Ground = null!;
+    public static Feature StatsTab = null!;
 
     public static void Declare()
     {
         StatsTab = Feature.Define("Stats tab (ship control panel)", TerminalTab.Declare);
-        Ground = Feature.Define("Ground altimeter (flight HUD)", GroundAltimeter.Declare);
     }
 }

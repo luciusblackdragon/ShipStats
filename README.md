@@ -1,12 +1,12 @@
 # Ship Stats
 
-A Space Engineers 2 client plugin for the SE2 Plugin Loader. It adds two things:
+A Space Engineers 2 client plugin for the SE2 Plugin Loader. It adds **a Stats tab** to every
+ship's and station's control panel. It shows each direction's thrust, how much the ship can
+lift, how it would do on each planet and moon in your world, and how many extra thrusters of
+any type it would need to hold itself up there.
 
-- **A Stats tab** in every ship's and station's control panel. It shows each direction's
-  thrust, how much the ship can lift, how it would do on each planet and moon in your world,
-  and how many extra thrusters of any type it would need to hold itself up there.
-- **A ground altimeter** on the flight HUD. The game's own altimeter shows your height above
-  sea level; this one shows your height above the actual ground beneath you.
+The ground altimeter that used to be part of this plugin is now in the
+**Improved Flight Controls** plugin.
 
 ## Before you run it
 
@@ -32,7 +32,6 @@ same Harmony version (2.4.2) as the other loader plugins.
 
 ## Use it
 
-### The Stats tab
 
 1. Open the terminal of any block on a ship or station (for example, press the use key on a
    cockpit or a control panel).
@@ -58,13 +57,6 @@ Directions are as seen from the main cockpit. If there's no cockpit, the ship's 
 directions are used, and the tab says so. **Refresh** reads the ship again, for example after
 you've added thrusters.
 
-### The ground altimeter
-
-Fly near a planet or moon. An amber **▼ GROUND** readout appears just under the game's own
-altimeter on the right of the flight HUD, and the game's altimeter gets a small **SEA LEVEL**
-label, so you can tell them apart at a glance. GROUND is your height above the terrain directly
-beneath you. Both hide themselves in space. Inside caves and tunnels GROUND shows 0.
-
 ## Keys
 
 None.
@@ -86,8 +78,6 @@ None.
   player); otherwise it shows "unknown here".
 - **Full cargo** is the empty ship plus the most weight every cargo hold can take, as the game
   counts cargo capacity (cockpit and tool inventories don't count).
-- The ground altimeter measures from the block you are controlling the ship from (usually the
-  cockpit), not from the lowest point of the ship.
 
 ## Logs
 
