@@ -3,6 +3,10 @@
 The version number goes up with every change. It's set in `<Version>` in
 `ShipStats.csproj`, and the SE2 Plugin Loader shows it.
 
+## 0.3.1
+
+- Author shown as "Lucius Blackdragon" in the plugin loader.
+
 ## 0.3.0
 
 - **Thruster names** in the drop-down list are now kind and size, e.g. "Atmospheric 2.5m",
