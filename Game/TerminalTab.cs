@@ -30,6 +30,10 @@ using SE2Core;
 
 namespace ShipStats.Game;
 
+/// <summary>
+/// Adds the Stats tab to the terminal, and runs the ship scan and the HUD-figure request for it.
+/// Everything here is wrapped in Feature.Run so an error is logged and never reaches the game.
+/// </summary>
 internal static class TerminalTab
 {
     // The tab's id. "Grid/" puts it in the ship group of tabs.
@@ -95,12 +99,14 @@ internal static class TerminalTab
         _subScreens.SetValue(__instance, list.ToArray());
     });
 
+    /// <summary>The game re-reads tab titles (e.g. on a language change): put our own title back.</summary>
     private static void RefreshHeaderPostfix(TerminalSubScreen __instance) => _feature.Run(() =>
     {
         if (__instance.Id.Value == TabId)
             SetHeader(__instance);
     });
 
+    /// <summary>Gives the tab its title and tells the screen the title changed.</summary>
     private static void SetHeader(TerminalSubScreen tab)
     {
         _header?.SetValue(tab, TabTitle);
@@ -119,6 +125,10 @@ internal static class TerminalTab
         return view;
     }
 
+    /// <summary>
+    /// Shows "Reading the ship...", reads the ship on the main game thread, then hands the result
+    /// (or a plain message if it couldn't be read) to the screen thread.
+    /// </summary>
     private static void Scan(StatsView view, Session session, Entity? block)
     {
         view.ShowMessage("Reading the ship...");
@@ -147,6 +157,7 @@ internal static class TerminalTab
     // The HUD's weight figure
     // ---------------------------------------------------------------------------------
 
+    // Each HUD-figure outcome is written to the log once per game session, so the log stays short.
     private static bool _loggedMassProblem, _loggedMassResult;
 
     /// <summary>
@@ -240,6 +251,7 @@ internal static class TerminalTab
         }
     }
 
+    /// <summary>Logs (once) that the HUD's figures couldn't be read; the tab keeps its own estimate.</summary>
     private static void NoteMassProblem(Exception ex)
     {
         if (_loggedMassProblem) return;

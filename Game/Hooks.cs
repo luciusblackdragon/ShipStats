@@ -20,6 +20,7 @@ internal static class Hooks
 {
     public static Feature StatsTab = null!;
 
+    /// <summary>Called once at start-up by SE2Core to register the features.</summary>
     public static void Declare()
     {
         StatsTab = Feature.Define("Stats tab (ship control panel)", TerminalTab.Declare);

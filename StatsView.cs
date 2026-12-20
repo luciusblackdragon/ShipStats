@@ -31,6 +31,10 @@ using Avalonia.Threading;
 
 namespace ShipStats;
 
+/// <summary>
+/// The Stats tab's screen. It draws from a ShipSnapshot and keeps the player's choices (world, load,
+/// thruster type). Runs only on the screen thread; it never touches the game's data directly.
+/// </summary>
 internal sealed class StatsView : UserControl
 {
     /// <summary>Set by the tab: read the ship again.</summary>
@@ -125,6 +129,7 @@ internal sealed class StatsView : UserControl
     // Building the tab
     // =================================================================================
 
+    /// <summary>Redraws the whole tab from the snapshot and the current choices (cheap: a few dozen small controls).</summary>
     private void Rebuild()
     {
         var s = _snap;
@@ -161,6 +166,7 @@ internal sealed class StatsView : UserControl
             Content = _scroll;
     }
 
+    /// <summary>The ship's weight for the chosen load: empty, as it is now, or with every hold full.</summary>
     private static double MassFor(ShipSnapshot s, Load load) => load switch
     {
         Load.Empty => s.DryMassKg,
@@ -168,6 +174,7 @@ internal sealed class StatsView : UserControl
         _ => s.LiveMassKg ?? s.DryMassKg,
     };
 
+    /// <summary>Air density in words (none / thin / medium / full) with the number.</summary>
     private static string AirText(float air) =>
         air <= 0.001f ? "none" : air < 0.3f ? $"thin ({air:0.##})" : air < 0.8f ? $"medium ({air:0.##})" : $"full ({air:0.##})";
 
@@ -535,6 +542,7 @@ internal sealed class StatsView : UserControl
         return box;
     }
 
+    /// <summary>The "Systems" box: mass, cargo, power, batteries, gyroscopes, cockpits and weapons.</summary>
     private Control Systems(ShipSnapshot s)
     {
         var box = Section("SYSTEMS");
@@ -571,6 +579,7 @@ internal sealed class StatsView : UserControl
         return p;
     }
 
+    /// <summary>Small grey footnotes that explain any estimate (≈) or missing data on screen.</summary>
     private Control Notes(ShipSnapshot s, WorldChoice world)
     {
         var box = new StackPanel { Spacing = 2 };

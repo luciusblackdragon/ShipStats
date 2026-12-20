@@ -47,11 +47,16 @@ using SE2Core;
 
 namespace ShipStats.Game;
 
+/// <summary>
+/// Reads a ship (and the game's planets and thruster list) into a plain ShipSnapshot. Read-only:
+/// nothing here changes the game. Every game lookup is wrapped so one odd block can't break the scan.
+/// </summary>
 internal static class ShipScan
 {
     // Block cells are a quarter of a metre (a small block); grid positions are counted in those.
     private const double CellMeters = 0.25;
 
+    // The "First scan: ..." log line is written only for the first ship read in a game session.
     private static bool _loggedOnce;
 
     /// <summary>
@@ -326,6 +331,7 @@ internal static class ShipScan
     private static ResourceTypeDefinition? _energy, _hydrogen;
     private static bool _resourcesRead;
 
+    /// <summary>Looks up the game's own "electricity" and "hydrogen" resource types once.</summary>
     private static void ReadResourceTypes()
     {
         if (_resourcesRead) return;
@@ -418,6 +424,7 @@ internal static class ShipScan
         return result;
     }
 
+    /// <summary>The game's link to the server's view of blocks (null if there isn't one).</summary>
     private static IReplicationMapping? TryReplicationMapping(Session session)
     {
         try { return session.Get<IReplicationMapping>(); }
@@ -516,6 +523,7 @@ internal static class ShipScan
         }
     }
 
+    /// <summary>Walks the game's block definitions once and builds the thruster list (one entry per distinct thruster block).</summary>
     private static List<CatalogEntry> BuildCatalog(Dictionary<string, ThrustClassData> classes)
     {
         // Blocks with the same name, thrust and weight are one entry (the game can list a block
@@ -617,6 +625,7 @@ internal static class ShipScan
                 : "Thrust check: some thrust is missing from the game's live figures (thrusters off or unpowered?).");
     }
 
+    // The thrust comparison is logged once per game session.
     private static bool _thrustChecked;
 
     // ---------------------------------------------------------------------------------

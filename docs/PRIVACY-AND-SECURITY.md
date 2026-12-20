@@ -1,16 +1,20 @@
 # Privacy and security
 
-This page sets out plainly what Ship Stats does and doesn't do with your PC and your data.
+This page sets out plainly what Ship Stats does and doesn't do with your PC and your data. It
+was checked against the source code (every source file was read; the plugin contains no
+network, process-starting, clipboard or user-identity code).
 
 ## Summary
 
-- **No internet:** the plugin never connects to the internet. The only thing it asks the game
-  for is the ship's status, using the game's own request that the cockpit HUD makes.
+- **No internet:** the plugin never connects to the internet. It contains no network code at
+  all. The only thing it asks the game for is the ship's status, using the game's own request
+  that the cockpit HUD makes.
 - **No personal data:** it collects nothing about you, your PC or your Steam account.
 - **Read-only in the game:** it only *reads* your ship and the planets. It never changes a
   block, a setting or your save.
 - **One local log file:** the only file it writes is its own log, kept on your PC.
 - **No key or input capture:** it doesn't listen to the keyboard or mouse outside its own tab.
+- **Never runs other programs** and never loads other code at run time.
 
 ## What the plugin reads
 
@@ -20,32 +24,35 @@ This page sets out plainly what Ship Stats does and doesn't do with your PC and 
 | The game's own live figures for that ship: weight (the HUD's figure), max thrust, gravity and air density | For the **Here** choice and the "as now" load. |
 | The planets and moons your game knows about: their name, surface gravity and air | For the world choices. |
 | The game's list of thruster blocks: name, thrust and weight | For the "extra thrusters" drop-down list. |
+| The game's version number | Written to the log, so a bug report says which game build it was. |
 | Its own program file (`ShipStats.dll`) | A start-up check that every part of the game it uses still exists. |
 
-It reads these from the game's memory, and only while the Stats tab is open.
-None of it is saved or sent anywhere. It doesn't read your saves, documents, browser, other
-programs or any other files.
+It reads the game data from the game's memory, and only when you open or refresh the Stats
+tab. None of it is saved or sent anywhere. It doesn't read your saves, documents, browser,
+other programs or any other files.
 
 ## What the plugin writes
 
 | What | Where | Contents |
 |---|---|---|
-| A log file | `%APPDATA%\SpaceEngineers2\ShipStats\ShipStats_<date>_<time>_<number>.log` | Start-up messages, which features are ON or OFF, the game version, a one-line summary of the first ship read (number of blocks and thruster types only), and any errors. |
+| A log file | `%APPDATA%\SpaceEngineers2\ShipStats\ShipStats_<date>_<time>_<number>.log` | Start-up messages, the game version, which features are ON or OFF, a one-line summary of the first ship read (number of blocks and thruster types only), and any errors. |
 
-That's the only file it writes. Unlike some ship tools, it doesn't keep a list of the planets
-it has seen.
+That's the only file it writes. It does not keep a list of the planets it has seen, and it has
+no settings file.
 
 About the log:
 
 - It never contains ship names, block names, player names, planet names, positions, Steam IDs
   or chat.
-- Any mention of your Windows user folder (`C:\Users\<your name>`) is replaced with
-  `%USERPROFILE%` before it's written. That means the log can be shared in a bug report without
-  revealing who you are.
+- Any mention of your Windows user folder or your app-data folders (which contain your Windows
+  user name) is replaced with `%USERPROFILE%`, `%APPDATA%` or `%LOCALAPPDATA%` before it's
+  written. That means the log can be shared in a bug report without revealing who you are.
 - Only the 10 newest logs are kept. Older ones are deleted, and the plugin only ever deletes
   files in its own log folder whose names start with `ShipStats_` and end in `.log`.
 - The number in the file name is a process number, which helps tell apart the two times the
   game starts. It isn't an ID for you or your PC.
+- Each run makes its own new file, and the plugin writes only a handful of lines, so the log
+  can't grow without limit. If writing fails, the plugin just carries on without a log.
 
 ## Multiplayer
 
@@ -54,7 +61,7 @@ it asks for the ship's status (the same request the cockpit HUD makes when you s
 reads the weight once and then cancels it. The server checks you're allowed to see that ship,
 exactly as it does for the HUD. Apart from that it only uses what the game already sends to
 your PC, so it can't show anything about other players' ships beyond what the game already
-lets you open.
+lets you open. The plugin sends no text, names or settings of its own.
 
 Planet names come from the world and could be anything, so they are shortened to 40 characters
 and shown only as plain text.
@@ -62,11 +69,16 @@ and shown only as plain text.
 ## Built-in safety
 
 - Every hook is checked before it's switched on, and errors in the plugin's own code are caught.
-  A problem turns that one feature off instead of crashing the game.
+  A problem is logged, and a feature that keeps failing turns itself off instead of crashing
+  the game.
+- The plugin's two game hooks are "postfixes": they run after the game's own code and cannot
+  stop it from running.
 - A ship that can't be read shows a message in the tab instead of switching the tab off.
 - Game data is only read on the game's main thread; the screen only receives finished numbers.
 - The tab is drawn from a fixed, small number of simple text and bar pieces, so a huge ship can't slow
-  the screen down.
+  the screen down. Reading a ship visits each block once, when you open or refresh the tab.
+- The plugin reads no data files from disk, so there is nothing to mis-parse, and it
+  loads no code by name from any file.
 - The release build contains no paths from the developer's PC: the build replaces them with
   `/_/`, and no debug-symbol file is produced.
 
@@ -96,5 +108,6 @@ back up saves you care about.
 
 ## Reporting a problem
 
-If you find a security or privacy issue, please open an issue on the project's GitHub page.
-Don't include anything personal in it; plugin logs already have your Windows user name removed.
+If you find a security or privacy issue, please open an issue on the project's GitHub page:
+https://github.com/luciusblackdragon/ShipStats. Don't include anything personal in it; plugin logs
+already have your Windows user name removed.

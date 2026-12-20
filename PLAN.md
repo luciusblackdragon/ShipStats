@@ -1,7 +1,16 @@
-# Ship Stats tab: plan
+# Ship Stats tab: plan (design note, history only)
 
-**Status:** planned, not built. A client plugin for the SE2 Plugin Loader, researched against
-game build 4.1.1.97.
+**Status: this is the ORIGINAL PLAN, kept as a design note. It is not a description of the
+plugin you can run.** The plugin has since been built; for what it really does, read the
+[README](README.md) and [How it works](docs/HOW-IT-WORKS.md). Where this plan and those
+disagree, they are right and this is not.
+
+Known differences: the fixed 0 g to 2 g gravity choices, the turn-time estimate and the colour
+coding of spare lift were planned but not built, and the plugin has one feature, not two. The
+ground altimeter was never part of this plan and is not in Ship Stats (it is in the Improved
+Flight Controls plugin). Everything below describes intent, not finished features.
+
+Researched against game build 4.1.1.97.
 
 ## Goal
 
