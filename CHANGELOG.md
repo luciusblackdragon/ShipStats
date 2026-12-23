@@ -3,6 +3,11 @@
 The version number goes up with every change. It's set in `<Version>` in
 `ShipStats.csproj`, and the SE2 Plugin Loader shows it.
 
+## 0.4.1
+
+- Documentation and code comments updated after a full security review. No change to what
+  the plugin does.
+
 ## 0.4.0
 
 - **The ground altimeter has moved** to the new Improved Flight Controls plugin, with the other
